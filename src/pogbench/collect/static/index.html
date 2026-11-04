@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gaze Recorder</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Gaze Recorder <span id="version" class="muted"></span></div>
+    <ol class="steps" id="steps">
+      <li data-step="setup">Participant</li>
+      <li data-step="display">Screen</li>
+      <li data-step="camera">Camera</li>
+      <li data-step="align">Face check</li>
+      <li data-step="record">Record</li>
+      <li data-step="done">Done</li>
+    </ol>
+  </header>
+
+  <main>
+    <!-- 1. Participant, consent, session ---------------------------------------->
+    <section id="view-setup" class="view">
+      <div class="two-col">
+        <form id="setup-form" novalidate>
+          <h1>New recording</h1>
+          <fieldset>
+            <legend>Participant</legend>
+            <label>Participant code (pseudonym — never a real name)
+              <span class="row">
+                <input name="participant_id" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" placeholder="P001">
+                <button type="button" id="gen-id" class="secondary">Generate</button>
+              </span>
+            </label>
+            <div class="grid3">
+              <label>Age group
+                <select name="age_group" required>
+                  <option value="adult">Adult (18+)</option>
+                  <option value="teen">Teen (13–17)</option>
+                  <option value="child">Child (6–12)</option>
+                  <option value="young_child">Young child (2–5)</option>
+                </select>
+              </label>
+              <label>Age (optional)<input name="age_years" type="number" min="1" max="120"></label>
+              <label>Vision correction
+                <select name="vision_correction">
+                  <option value="none">None</option>
+                  <option value="glasses">Glasses</option>
+                  <option value="contacts">Contact lenses</option>
+                  <option value="unknown" selected>Prefer not to say</option>
+                </select>
+              </label>
+            </div>
+            <details>
+              <summary>Optional demographics (self-reported, only for fairness analysis)</summary>
+              <div class="grid3">
+                <label>Eye colour
+                  <select name="eye_color">
+                    <option value="">—</option>
+                    <option>brown</option><option>dark_brown</option><option>hazel</option>
+                    <option>amber</option><option>green</option><option>blue</option>
+                    <option>grey</option><option>other</option>
+                  </select>
+                </label>
+                <label>Gender (free text)<input name="gender" maxlength="40"></label>
+              </div>
+              <div class="mst">
+                <span>Skin tone (Monk scale, optional)</span>
+                <div id="mst-swatches" class="swatches"></div>
+              </div>
+            </details>
+          </fieldset>
+
+          <fieldset>
+            <legend>Consent</legend>
+            <label class="check"><input type="checkbox" name="consent_recording" required>
+              The participant has given written consent to be recorded.</label>
+            <div class="radio-group" role="radiogroup" aria-label="Sharing">
+              <label class="check"><input type="radio" name="share" value="team_only" checked>
+                Team only — stays on this laptop / team storage</label>
+              <label class="check"><input type="radio" name="share" value="private_kaggle">
+                Private Kaggle dataset shared with named classmates</label>
+              <label class="check" id="share-public-row"><input type="radio" name="share" value="public">
+                Public dataset</label>
+            </div>
+            <div id="minor-consent" class="minor hidden">
+              <label class="check"><input type="checkbox" name="guardian_consent">
+                A parent/guardian signed the consent form.</label>
+              <label class="check"><input type="checkbox" name="child_assent">
+                The child agreed to take part (assent) and knows they can stop any time.</label>
+            </div>
+            <div class="grid3">
+              <label>Consent form version<input name="form_version" value="v1" maxlength="40"></label>
+              <label>Operator code<input name="obtained_by" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" placeholder="op_shubham"></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Session</legend>
+            <label>Protocol
+              <select name="protocol" id="protocol-select"></select>
+            </label>
+            <p id="protocol-desc" class="muted small"></p>
+            <div class="grid3">
+              <label>Device code (one per laptop)<input name="device_id" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" placeholder="shubham-mbp-m5"></label>
+              <label>Lighting
+                <select name="lighting">
+                  <option value="unknown">Not sure</option>
+                  <option value="daylight">Daylight</option>
+                  <option value="indoor_bright">Indoor, bright</option>
+                  <option value="indoor_dim">Indoor, dim</option>
+                  <option value="mixed">Mixed</option>
+                </select>
+              </label>
+              <label>Location
+                <select name="location">
+                  <option value="unknown">Not sure</option>
+                  <option value="home">Home</option>
+                  <option value="lab">Lab</option>
+                  <option value="classroom">Classroom</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+            </div>
+            <label>Notes (not exported)<textarea name="notes" rows="2" maxlength="500"></textarea></label>
+          </fieldset>
+          <p id="setup-error" class="error" role="alert"></p>
+          <button type="submit" class="primary">Continue</button>
+        </form>
+
+        <aside class="side">
+          <h2>Recent sessions</h2>
+          <ul id="recent" class="recent"></ul>
+          <p class="muted small" id="data-dir"></p>
+          <p class="warn small hidden" id="assets-warn"></p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 2. Screen size (credit-card check) and camera position ------------------->
+    <section id="view-display" class="view hidden">
+      <h1>Screen size</h1>
+      <p>Hold any bank or ID card (85.6 × 54 mm) flat against the screen inside the outline.
+        Drag the slider (or use ← →) until the outline matches the card's edges exactly.</p>
+      <div class="card-stage"><div id="card-outline" class="card-outline"><span>card</span></div></div>
+      <input type="range" id="card-slider" min="150" max="900" step="0.5" aria-label="Card width">
+      <p id="card-readout" class="readout"></p>
+      <h2>Camera position</h2>
+      <p class="muted">Measure from the top edge of the picture area <em>in full screen</em> to the
+        centre of the camera lens. MacBooks with a notch: about 5–7 mm. Most laptops: 6–12 mm.</p>
+      <div class="grid3">
+        <label>Camera is above the picture by (mm)<input id="cam-above" type="number" step="0.5" min="-50" max="200" value="6"></label>
+        <label>Camera is right of centre by (mm)<input id="cam-dx" type="number" step="0.5" min="-300" max="300" value="0"></label>
+      </div>
+      <div class="actions">
+        <button id="display-back" class="secondary">Back</button>
+        <button id="display-skip" class="secondary">Skip (use defaults)</button>
+        <button id="display-save" class="primary">Save and continue</button>
+      </div>
+    </section>
+
+    <!-- 3. Camera ---------------------------------------------------------------->
+    <section id="view-camera" class="view hidden">
+      <h1>Camera</h1>
+      <div class="two-col">
+        <div class="preview mirrored" id="camera-slot"></div>
+        <div>
+          <div class="grid3">
+            <label>Camera<select id="camera-select"></select></label>
+            <label>Resolution
+              <select id="res-select">
+                <option value="1920x1080" selected>1920 × 1080</option>
+                <option value="1280x720">1280 × 720</option>
+                <option value="640x480">640 × 480</option>
+              </select>
+            </label>
+            <label>Frame rate
+              <select id="fps-select">
+                <option value="30" selected>30 fps (recommended)</option>
+                <option value="60">60 fps (if supported)</option>
+              </select>
+            </label>
+          </div>
+          <p id="camera-readout" class="readout"></p>
+          <h2>Before you record</h2>
+          <ul id="effects-list" class="checklist"></ul>
+          <label class="check strong"><input type="checkbox" id="effects-ok">
+            I turned these off. (They crop, relight or even repaint the eyes.)</label>
+          <details>
+            <summary>Optional: checkerboard camera calibration</summary>
+            <p class="small">Show a checkerboard (print one, or open one on a phone or tablet) and
+              take 10–15 photos from different angles. Count the <em>inner</em> corners.</p>
+            <div class="grid3">
+              <label>Inner corners<input id="cb-pattern" value="9x6"></label>
+              <label>Square size (mm)<input id="cb-square" type="number" value="25" step="0.1"></label>
+            </div>
+            <div class="actions">
+              <button id="cb-capture" class="secondary">Take photo (<span id="cb-count">0</span>)</button>
+              <button id="cb-run" class="secondary">Calibrate</button>
+            </div>
+            <p id="cb-result" class="small"></p>
+          </details>
+          <p id="camera-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button id="camera-back" class="secondary">Back</button>
+            <button id="camera-next" class="primary" disabled>Continue to face check</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Face alignment gate ---------------------------------------------------->
+    <section id="view-align" class="view hidden">
+      <h1>Face check</h1>
+      <div class="two-col">
+        <div class="preview mirrored" id="align-slot"><canvas id="align-overlay"></canvas></div>
+        <div>
+          <div id="align-hint" class="hint">Loading face tracker…</div>
+          <ul id="align-checks" class="checks"></ul>
+          <div class="stability"><div id="align-bar"></div></div>
+          <details>
+            <summary>Distance looks wrong? Calibrate it</summary>
+            <p class="small">Sit so your eyes are exactly <strong>50 cm</strong> from the screen (use a
+              tape measure), look at the camera, then press Calibrate.</p>
+            <button id="dist-calibrate" class="secondary">Calibrate at 50 cm</button>
+            <span id="dist-result" class="small"></span>
+          </details>
+          <p id="align-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button id="align-back" class="secondary">Back</button>
+            <button id="align-skip" class="secondary hidden">Continue without face check</button>
+            <button id="align-start" class="primary" disabled>Start recording</button>
+          </div>
+          <p class="muted small">Recording opens in full screen. Operator keys: <kbd>Space</kbd>
+            continue · <kbd>Esc</kbd> pause · <kbd>N</kbd> mark "not looking" (children).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Recording ------------------------------------------------------------>
+    <section id="view-record" class="view record hidden">
+      <div id="record-slot" class="record-slot"></div>
+      <canvas id="stim"></canvas>
+      <div id="overlay" class="overlay hidden" aria-live="polite">
+        <div class="overlay-card">
+          <h2 id="overlay-title"></h2>
+          <p id="overlay-text"></p>
+          <div id="overlay-extra"></div>
+          <p id="overlay-key" class="overlay-key">Press <kbd>Space</kbd> to continue</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Done ---------------------------------------------------------------->
+    <section id="view-done" class="view hidden">
+      <h1 id="done-title">Session saved</h1>
+      <div id="done-summary"></div>
+      <div class="actions">
+        <button id="done-again" class="primary">Record another session</button>
+      </div>
+    </section>
+  </main>
+
+  <video id="cam" playsinline muted autoplay></video>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

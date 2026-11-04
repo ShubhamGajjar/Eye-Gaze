@@ -218,3 +218,31 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# Eye-Gaze project additions
+# ---------------------------------------------------------------------------
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Recordings never go in git: faces are personal data. Anchored to the repo root
+# so the package folder src/pogbench/data/ is NOT ignored.
+/data/
+/runs/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.task
+*.h5
+*.mat
+*.zip
+
+# Local config and secrets
+configs/paths.local.yaml
+kaggle.json

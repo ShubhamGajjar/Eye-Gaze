@@ -1,0 +1,120 @@
+# CLAUDE.md — Eye-Gaze (CS5330 point-of-gaze project)
+
+Guidance for Claude Code (and humans) working in this repo. Keep it current: when a
+command, layout, or convention changes, update this file in the same change.
+
+## What this project is
+
+- CS5330 class project. Brief: test whether standard computer-vision gaze metrics line up
+  with the gaze measures psychologists use (looking time, time-to-initiate, look durations,
+  shifts). The client cares most about **which metrics we use and how we define them**.
+- Full plan: `docs/PLAN.md` (package `pogbench`); deviations are listed at its bottom.
+- Team: Shubham Gajjar, Samuel Gnanam, Bhavya Sree Pyla.
+- Workstreams: **A — dataset** (recorder, contracts, labels, Kaggle release),
+  **B — models + metric definitions**, **C — pipeline** (train / test / report).
+- **Current focus: workstream A (dataset).** B and C have skeleton modules with docstrings
+  describing what to build; don't invent implementations for them unasked.
+- Primary dev machine: MacBook Pro, Apple M5 Pro (macOS). Everything must also run on
+  Windows and Linux; GPU training later (CUDA on the NEU cluster, MPS on Macs).
+
+## Commands
+
+```bash
+uv sync                               # env (Python 3.12, .python-version); add --extra train for torch
+uv run pytest                         # all tests (~10 s); MediaPipe tests need fetch-assets first
+uv run ruff check src tests           # lint (ruff format is not enforced)
+uv run pogbench doctor                # platform / accelerator / browser / disk check
+uv run pogbench fetch-assets          # cache pinned MediaPipe JS+WASM+model into data/_cache
+uv run pogbench collect               # recorder at http://localhost:8765 (--no-open, --port, --data-dir)
+uv run pogbench protocols [NAME]      # list protocols / show a compiled schedule
+uv run pogbench validate data/raw     # contract checks; exit 1 on errors
+uv run pogbench annotate data/raw     # → data/derived/<session>/labels.parquet, crops, ...
+uv run pogbench view [FOLDERS]        # session viewer at http://localhost:8766 (also /viewer in the recorder)
+uv run pogbench export kaggle data/raw --out DIR --owner U --slug S   # local folder only
+uv run pogbench simulate DIR --participants 3                          # contract-valid fake sessions
+uv run pogbench make-example          # regenerate examples/session_example (committed)
+uv run pogbench recover data/raw/<id> # finalize a session left open by a crash
+```
+
+Browser end-to-end check (real recorder, fake camera): either `uv sync --group e2e` then
+`uv run pytest -m browser`, or run `pogbench collect --no-open --port 8799 --data-dir <tmp>`
+and open `http://127.0.0.1:8799/?auto=1&protocol=quick_check` in headless Chrome with
+`--use-fake-device-for-media-stream=fps=30 --use-fake-ui-for-media-stream`; the session must
+validate. `?auto=1` skips the face check and answers probes; `?dev=1` shows escape hatches.
+
+## Layout (details in README.md)
+
+- `src/pogbench/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
+  `writer.py` (session folder writer, `finalize_session`), `protocol.py` (YAML → seeded
+  schedule), `protocols/*.yaml` (built-ins), `devices.py`, `assets.py` (pinned MediaPipe
+  version), `simulate.py`, `static/` (vanilla JS ES modules, **no build step**:
+  `main.js` flow, `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
+  `audio.js`, `api.js`, `encoder.worker.js`).
+- `src/pogbench/contracts/` — pydantic `SessionMeta` etc. and CSV column lists. **Source of
+  truth** for the data contract (`docs/data_contract.md` explains it).
+- `src/pogbench/preprocess/` — `labels.py` (labels from stimulus log), `face.py` (MediaPipe
+  Python), `annotate.py`, `quality.py` (incl. sync-flash latency).
+- `src/pogbench/geometry/` — angles, screen↔camera, intrinsics, Zhang-2018 normalization.
+- `src/pogbench/viewer/` — read-only session viewer: `api.py` (FastAPI router, mounted in
+  both apps), `quickgaze.py` (per-session ridge check of iris → target; a QA tool, not a
+  model), `static/` (vanilla JS: `viewer.js`, `plots.js`).
+- `src/pogbench/export/kaggle.py`, `data/` (session loader, splits), `validate.py`,
+  `hardware.py`, `config.py`, `registry.py`, `manifest.py`.
+- `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`.
+
+## Conventions that must not drift
+
+- **Units in names**: `_ms`, `_mm`, `_px` (CSS px), `_deg`, `_norm` (0–1 of stimulus area).
+- **One clock**: all `t_ms` are browser `performance.now()`. Timelines come from timestamps,
+  never frame indices. Frames carry `requestVideoFrameCallback` capture times.
+- **Screen coords**: origin top-left of the full-screen stimulus area as the participant
+  sees it, x right, y down. **Camera coords**: OpenCV (x right, y down, z toward participant);
+  laptop screen is the plane z = 0; `screen_mm_to_camera` flips x.
+- **Gaze angles**: MPIIGaze convention (`geometry/angles.py`); compute angular error from
+  vectors. **Left/right** always = participant's own (`eye_r` appears image-left).
+- Stored frames are **never mirrored** (only previews are).
+- Head-pose signs (yaw + = participant's left, pitch + = up, roll + = clockwise in the raw
+  image) are identical in `face.js` and `geometry/angles.py` — change both or neither.
+- Labels are valid only in settled windows; consumers filter with
+  `label_valid_face & (attention_ok != False)` and split **by participant** (`data/splits.py`).
+- Contract changes: adding columns/events is fine; renaming/removing bumps `SCHEMA_VERSION`
+  and updates validator, docs and tests together.
+
+## Rules
+
+- **Git: never push.** Don't commit unless asked. Never commit recordings, frames, video,
+  model files or `kaggle.json` (`.gitignore` covers `data/`, `*.mp4`, `*.task`, ...).
+- **Consent is enforced in code** (`contracts/session.py: check_consent`, `export/kaggle.py`):
+  recording consent required; minors need guardian consent + assent and are never public;
+  `team_only` never exported. Don't weaken these. Never upload to Kaggle from code — the
+  exporter only writes a local folder.
+- **Cross-platform**: `pathlib` everywhere, `os.replace` for atomic writes, no shell-outs
+  except in `hardware.py`/`manifest.py`. OS branching lives only in `hardware.py`. Torch
+  device via `pogbench.hardware.select_device()` (cuda > mps > cpu, `$POGBENCH_DEVICE`).
+- **Dependencies**: use `opencv-contrib-python` only (mediapipe needs it; a second OpenCV
+  package breaks `cv2`). torch stays in the optional `train` extra. Browser JS loads MediaPipe
+  only via `/vendor/...` (pinned in `collect/assets.py`), never straight from a CDN.
+- **Recorder main thread**: during recording it only draws stimuli and grabs frames. Live QC
+  uses a **CPU-delegate** FaceLandmarker (`prepareQcTracker` in `main.js`); the GPU tracker
+  is for the face-check screen only — its synchronous GPU readback froze the whole page when
+  the GPU process reset in testing. Warm up any new tracker before recording (first
+  inference compiles shaders for seconds).
+- **Fairness**: no absolute skin-brightness thresholds; distances from the iris (11.7 mm),
+  not adult face size. Keep child profiles' wider thresholds.
+- Plan guardrails: no Docker, databases, Hydra, DVC, MLflow, Lightning, dashboards, or
+  plugin frameworks (a dict + decorator registry is enough).
+
+## Testing expectations
+
+- New logic gets a test with a known answer (geometry signs first — they take days to debug).
+- Use `pogbench.collect.simulate.simulate_session` for session fixtures; it goes through the
+  real `SessionWriter`, so formats stay in sync.
+- After touching `static/js/`, run the browser end-to-end check above.
+
+## Open items (dataset workstream)
+
+- Pilot one real `adult_standard` session on the M5 Pro and check: face-check hints point
+  the right way, `timestamp_source` is `rvfc_captureTime`, effective fps ≈ 30, sync-flash
+  latency in `data/derived/<id>/sync.json` is stable.
+- Checkerboard-calibrate each recording laptop before recording others.
+- Consent form + IRB question to Michael Wan before recording anyone outside the team.

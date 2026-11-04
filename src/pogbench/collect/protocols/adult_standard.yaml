@@ -1,0 +1,86 @@
+# Standard adult session, ~8 minutes. Blocks follow docs/PLAN.md ("Recording blocks").
+name: adult_standard
+version: 1
+profile: adult
+description: >
+  Sync flash, 9-point calibration, 36 random fixations with L/R attention probes, smooth
+  pursuit (edges, Lissajous, raster), saccade jumps, head-motion, look-away, QLAB-style AOI
+  cues, closing 5-point validation, sync flash. Two breaks.
+
+defaults:
+  background: "#404040"
+  target_radius_mm: 4.0
+  settle_ms: 500        # target position is a valid label only this long after onset
+  shrink_ms: 400        # onset animation that pulls the eyes onto the exact centre
+  margin: 0.06
+
+blocks:
+  - {type: sync_flash, name: sync_start}
+
+  - type: fixation
+    name: calibration_9pt
+    role: calibration
+    layout: {grid: [3, 3]}
+    dwell_ms: 1800
+
+  - type: fixation
+    name: random_points
+    role: train
+    layout: {random: 36}
+    dwell_ms: 1500
+
+  - {type: break, name: break_1}
+
+  - type: pursuit
+    name: pursuit_perimeter     # the target travels along each side of the screen
+    role: train
+    path: perimeter
+    speed_mm_s: [70, 140]
+
+  - type: pursuit
+    name: pursuit_lissajous
+    role: train
+    path: lissajous
+    speed_mm_s: 80
+    duration_ms: 20000
+
+  - type: pursuit
+    name: pursuit_raster
+    role: train
+    path: raster
+    rows: 5
+    speed_mm_s: 120
+
+  - type: saccade
+    name: saccades
+    role: train
+    n_trials: 16
+
+  - {type: break, name: break_2}
+
+  - type: head_motion
+    name: head_motion
+    role: train
+    targets: [[0.5, 0.5], [0.3, 0.35], [0.7, 0.65], [0.5, 0.5]]
+    steps:
+      - {text: "Keep your eyes on the dot. Slowly turn your head left and right, a few times.", duration_ms: 8000}
+      - {text: "Keep your eyes on the dot. Slowly nod your head up and down.", duration_ms: 8000}
+      - {text: "Keep your eyes on the dot. Slowly tilt your head toward each shoulder.", duration_ms: 8000}
+      - {text: "Keep your eyes on the dot. Slowly lean closer to the screen, then back again.", duration_ms: 8000}
+
+  - type: look_away
+    name: look_away
+    n_trials: 6
+
+  - type: aoi
+    name: aoi_cued
+    n_trials: 8
+    n_objects: [2, 4]     # 2 objects while "learning", 4 at "recall" (QLAB-style)
+
+  - type: fixation
+    name: validation_5pt
+    role: validation
+    layout: {points: [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]}
+    dwell_ms: 1500
+
+  - {type: sync_flash, name: sync_end}

@@ -1,0 +1,3 @@
+# Copy to configs/paths.local.yaml (gitignored) to keep recordings outside the repo,
+# e.g. on an external SSD. POGBENCH_DATA_DIR overrides this file.
+data_dir: data

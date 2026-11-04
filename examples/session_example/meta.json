@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "session_id": "session_example",
+  "status": "complete",
+  "created_at": "2026-11-04T17:54:54.426819Z",
+  "ended_at": "2026-11-04T17:54:54.460064Z",
+  "participant": {
+    "participant_id": "EXAMPLE",
+    "age_group": "adult",
+    "age_years": null,
+    "vision_correction": "none",
+    "eye_color": null,
+    "skin_tone_mst": null,
+    "gender": null,
+    "notes": null,
+    "is_minor": false
+  },
+  "consent": {
+    "recording": true,
+    "share": "private_kaggle",
+    "guardian_consent": false,
+    "child_assent": false,
+    "form_version": "v1",
+    "obtained_by": "simulator"
+  },
+  "device_id": "simulated-laptop",
+  "screen": {
+    "width_css": 1512.0,
+    "height_css": 982.0,
+    "screen_width_css": 1512.0,
+    "screen_height_css": 982.0,
+    "device_pixel_ratio": 2.0,
+    "px_per_mm": 5.0,
+    "px_per_mm_source": "manual",
+    "refresh_hz": 60.0,
+    "color_depth": 24,
+    "fullscreen": true,
+    "width_mm": 302.4,
+    "height_mm": 196.4
+  },
+  "camera": {
+    "label": "simulated camera",
+    "width": 160,
+    "height": 120,
+    "frame_rate": 12.0,
+    "offset_mm": [
+      151.2,
+      -6.0
+    ],
+    "mirrored_storage": false,
+    "intrinsics": {
+      "width": 160,
+      "height": 120,
+      "fx": 112.0,
+      "fy": 112.0,
+      "cx": 80.0,
+      "cy": 60.0,
+      "dist": [],
+      "source": "fov_prior",
+      "rms_px": null
+    },
+    "effects_checklist_confirmed": true,
+    "effects_reported": {}
+  },
+  "capture": {
+    "jpeg_quality": 0.85,
+    "timestamp_source": "rvfc_captureTime",
+    "time_origin_epoch_ms": 1700000000000.0,
+    "user_agent": "pogbench-simulator",
+    "live_qc": false
+  },
+  "protocol": {
+    "name": "quick_check",
+    "version": 1,
+    "profile": "adult",
+    "seed": 7,
+    "schedule_sha256": "87608139c69b84a7880c989822f0f75268fc3feb26756b43d7f4c527ac94b4d2"
+  },
+  "precheck": null,
+  "environment": {
+    "lighting": "unknown",
+    "location": "unknown",
+    "notes": null
+  },
+  "stats": {
+    "n_frames": 230,
+    "duration_ms": 19051.5,
+    "effective_fps": 12.02,
+    "median_frame_interval_ms": 83.18,
+    "dropped_frames_est": 0,
+    "probes_total": 5,
+    "probes_correct": 5,
+    "requeued_trials": 0,
+    "pauses": 0
+  },
+  "app": {
+    "pogbench_version": "0.1.0",
+    "git_commit": "3f2f59ee549ad8c4201facd01c135d7305e7bd41-dirty",
+    "server_os": "Darwin 27.2.0",
+    "python": "3.12.13"
+  }
+}

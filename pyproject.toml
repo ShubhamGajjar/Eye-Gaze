@@ -1,0 +1,73 @@
+[project]
+name = "pogbench"
+version = "0.1.0"
+description = "Point-of-gaze dataset recorder and evaluation pipeline (CS5330 Eye-Gaze project)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+authors = [
+    { name = "Shubham Gajjar" },
+    { name = "Samuel Gnanam" },
+    { name = "Bhavya Sree Pyla" },
+]
+dependencies = [
+    # recorder web app
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "typer>=0.12",
+    "pyyaml>=6.0",
+    # data
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pyarrow>=16",
+    # vision. Use the *contrib* OpenCV build because mediapipe depends on it; installing
+    # opencv-python or opencv-python-headless next to it makes two packages fight over cv2/.
+    "opencv-contrib-python>=4.10",
+    "mediapipe>=0.10.20",
+]
+
+[project.optional-dependencies]
+# Model training / inference (workstreams B and C). Not needed to record or export data.
+# The default PyPI wheels give MPS on Apple Silicon and CUDA on Linux; see docs/hardware.md
+# for CUDA wheels on Windows.
+train = ["torch>=2.4", "torchvision>=0.19"]
+
+[project.scripts]
+pogbench = "pogbench.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+# Browser end-to-end test of the recorder; drives the system Chrome (no browser download).
+e2e = ["playwright>=1.45"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pogbench"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    # Starlette's TestClient now prefers httpx2; httpx still works for the tests.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+markers = [
+    "needs_model: needs the MediaPipe face_landmarker.task file (run `pogbench fetch-assets`)",
+    "browser: drives a real Chrome via Playwright (uv sync --group e2e)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+ignore = ["E501", "B008"]

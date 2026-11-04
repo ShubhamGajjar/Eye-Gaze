@@ -1,0 +1,80 @@
+# Short, playful session for children (~4 minutes). An adult operator runs it:
+#   Space = continue,  N = toggle "child is not looking",  Esc = pause.
+name: child_friendly
+version: 1
+profile: child
+description: >
+  Animated star targets with sounds, no keyboard task for the child. 5-point calibration,
+  16 random fixations, slow pursuit, head-motion game, look-away, 2/4-object AOI cues,
+  5-point validation. Breaks after every two blocks; the face check reruns after each break.
+
+defaults:
+  background: "#34405a"
+  target_radius_mm: 7.0
+  settle_ms: 600          # children take longer to land on a new target
+  shrink_ms: 500
+  margin: 0.08
+  pursuit_settle_ms: 600
+
+blocks:
+  - {type: sync_flash, name: sync_start}
+
+  - type: fixation
+    name: calibration_5pt
+    role: calibration
+    layout: {points: [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]}
+    dwell_ms: 2000
+    probe: false
+
+  - type: fixation
+    name: random_points
+    role: train
+    layout: {random: 16}
+    dwell_ms: 1800
+    probe: false
+
+  - {type: break, name: break_1}
+
+  - type: pursuit
+    name: pursuit_perimeter
+    role: train
+    path: perimeter
+    speed_mm_s: 60
+
+  - type: pursuit
+    name: pursuit_lissajous
+    role: train
+    path: lissajous
+    speed_mm_s: 55
+    duration_ms: 12000
+
+  - {type: break, name: break_2}
+
+  - type: head_motion
+    name: head_motion
+    role: train
+    steps:
+      - {text: "Can you turn your head side to side like an owl? Keep watching the star!", duration_ms: 7000}
+      - {text: "Now nod up and down — yes, yes, yes! Keep watching the star!", duration_ms: 7000}
+
+  - type: look_away
+    name: look_away
+    n_trials: 2
+    directions: [left, right]
+
+  - type: aoi
+    name: aoi_cued
+    n_trials: 6
+    n_objects: [2, 4]
+    preview_ms: 1500
+    look_ms: 3000
+    object_mm: 65
+
+  - type: fixation
+    name: validation_5pt
+    role: validation
+    layout: {points: [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]}
+    dwell_ms: 2000
+    probe: false
+
+  - {type: sync_flash, name: sync_end}

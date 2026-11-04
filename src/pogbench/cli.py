@@ -1,0 +1,254 @@
+"""``pogbench`` command line. Run ``uv run pogbench --help``."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from pogbench.config import get_paths
+
+app = typer.Typer(help="Point-of-gaze dataset recorder and evaluation pipeline.", no_args_is_help=True)
+export_app = typer.Typer(help="Package sessions for sharing.", no_args_is_help=True)
+app.add_typer(export_app, name="export")
+
+DataDir = Annotated[Path | None, typer.Option("--data-dir", help="Override the data folder")]
+SessionArgs = Annotated[list[Path], typer.Argument(help="Session folders, or folders of sessions (e.g. data/raw)")]
+
+
+@app.command()
+def doctor(data_dir: DataDir = None) -> None:
+    """Check this machine: OS, hardware, accelerators, browser, packages, disk, assets."""
+    from pogbench.collect.assets import missing_assets
+    from pogbench.hardware import platform_info
+
+    paths = get_paths(data_dir)
+    info = platform_info()
+    typer.echo(f"OS          {info.os} {info.os_version} ({info.arch})")
+    typer.echo(f"CPU         {info.cpu}   RAM {info.ram_gb} GB")
+    typer.echo(f"Python      {info.python}")
+    typer.echo(f"torch       {info.torch or 'not installed (uv sync --extra train)'}  → device '{info.torch_device}'")
+    for acc in info.accelerators:
+        typer.echo(f"            {acc}")
+    typer.echo(f"Browser     {info.chrome or 'Chrome/Edge not found — install Google Chrome for recording'}")
+    for pkg, ver in info.packages.items():
+        typer.echo(f"  {pkg:<22}{ver}")
+    paths.ensure()
+    free = shutil.disk_usage(paths.data).free / 1e9
+    typer.echo(f"Data folder {paths.data}  ({free:.0f} GB free; a 7-minute 1080p session is ~2–3 GB)")
+    missing = missing_assets(paths.cache)
+    typer.echo("MediaPipe   " + ("cached" if not missing else f"{len(missing)} files not cached — run `pogbench fetch-assets`"))
+
+
+@app.command()
+def collect(
+    host: str = typer.Option("127.0.0.1", help="Keep 127.0.0.1: browsers only allow the camera on localhost or HTTPS"),
+    port: int = 8765,
+    open_browser: bool = typer.Option(True, "--open/--no-open"),
+    data_dir: DataDir = None,
+) -> None:
+    """Start the recorder web app."""
+    from pogbench.collect.server import serve
+
+    serve(get_paths(data_dir), host=host, port=port, open_browser=open_browser)
+
+
+@app.command()
+def view(
+    folders: Annotated[list[Path] | None, typer.Argument(help="Folders to look for sessions in (default: data/raw)")] = None,
+    port: int = 8766,
+    session: str | None = typer.Option(None, help="Open this session id directly"),
+    open_browser: bool = typer.Option(True, "--open/--no-open"),
+    data_dir: DataDir = None,
+) -> None:
+    """Open the session viewer: play recordings frame by frame with labels and metrics."""
+    from pogbench.viewer.api import serve_viewer
+
+    paths = get_paths(data_dir).ensure()
+    serve_viewer(paths, [Path(f).resolve() for f in folders] if folders else [paths.raw],
+                 port=port, open_browser=open_browser, session=session)
+
+
+@app.command("fetch-assets")
+def fetch_assets(data_dir: DataDir = None) -> None:
+    """Download the pinned MediaPipe browser bundle and face model for offline use."""
+    from pogbench.collect.assets import fetch_all
+
+    paths = get_paths(data_dir).ensure()
+    for p in fetch_all(paths.cache):
+        typer.echo(f"  {p.stat().st_size / 1e6:6.1f} MB  {p.relative_to(paths.cache)}")
+
+
+@app.command()
+def protocols(
+    name: Annotated[str | None, typer.Argument(help="Show one protocol's compiled schedule")] = None,
+    width: float = 1512, height: float = 982, px_per_mm: float = 5.0, seed: int = 0,
+    data_dir: DataDir = None,
+) -> None:
+    """List recording protocols, or show one compiled for a screen."""
+    from pogbench.collect.protocol import (
+        ScreenGeom,
+        compile_protocol,
+        list_protocols,
+        load_protocol,
+        summarize,
+    )
+
+    paths = get_paths(data_dir)
+    if name is None:
+        for p in list_protocols(paths.user_protocols).values():
+            s = summarize(p)
+            typer.echo(f"{s['name']:<18} {s['profile']:<6} ~{s['estimated_minutes']} min  {s['description'][:70]}")
+        return
+    sched = compile_protocol(load_protocol(name, paths.user_protocols),
+                             ScreenGeom(width_css=width, height_css=height, px_per_mm=px_per_mm), seed)
+    for b in sched["blocks"]:
+        typer.echo(f"[{b['index']:>2}] {b['name']:<20} {b['type']:<12} {len(b['trials']):>3} trials  {b['duration_ms'] / 1000:6.1f} s")
+    typer.echo(f"estimated total: {sched['estimated_duration_ms'] / 60000:.1f} min (screen {width:.0f}x{height:.0f} CSS px)")
+
+
+@app.command()
+def validate(sessions: SessionArgs, as_json: bool = typer.Option(False, "--json")) -> None:
+    """Check session folders against the data contract (exit code 1 on any error)."""
+    from pogbench.validate import find_sessions, validate_session
+
+    found = find_sessions(sessions)
+    if not found:
+        typer.echo("No session folders found.", err=True)
+        raise typer.Exit(2)
+    reports = [validate_session(s, write=True) for s in found]
+    if as_json:
+        typer.echo(json.dumps([r.to_dict() for r in reports], indent=2))
+    else:
+        for r in reports:
+            typer.echo(r.format())
+    raise typer.Exit(0 if all(r.ok for r in reports) else 1)
+
+
+@app.command()
+def recover(session: Path) -> None:
+    """Finish a session left open by a crash (computes stats, marks it aborted)."""
+    from pogbench.collect.writer import finalize_session
+    from pogbench.validate import validate_session
+
+    meta = finalize_session(session, "aborted")
+    typer.echo(f"{meta.session_id}: {meta.stats.n_frames} frames recovered")
+    typer.echo(validate_session(session, write=True).format())
+
+
+@app.command()
+def annotate(
+    sessions: SessionArgs,
+    crops: bool = typer.Option(True, "--crops/--no-crops", help="Write normalized face/eye crops"),
+    force: bool = typer.Option(False, help="Redo sessions that are already annotated"),
+    display_latency: str = typer.Option("auto", help="'auto' (from the sync flash) or milliseconds"),
+    data_dir: DataDir = None,
+) -> None:
+    """Landmarks, head pose, blinks, gaze labels and normalized crops for each session."""
+    from pogbench.collect.assets import face_model_path
+    from pogbench.preprocess.annotate import annotate_session, annotation_summary
+    from pogbench.validate import find_sessions
+
+    paths = get_paths(data_dir).ensure()
+    model = face_model_path(paths.cache)
+    latency: float | str = display_latency if display_latency == "auto" else float(display_latency)
+    for s in find_sessions(sessions):
+        typer.echo(f"{s.name}")
+        out = annotate_session(
+            s, paths.derived, model, crops=crops, force=force, display_latency_ms=latency,
+            progress=lambda i, n: typer.echo(f"  {i}/{n} frames", nl=True),
+        )
+        summary = annotation_summary(out)
+        typer.echo(f"  faces {summary['faces_found']}/{summary['frames']}, valid labels "
+                   f"{summary['valid_labels_with_face']} (with face) → {out}")
+
+
+@export_app.command("kaggle")
+def export_kaggle_cmd(
+    sessions: SessionArgs,
+    out: Annotated[Path, typer.Option(help="New, empty output folder")],
+    owner: Annotated[str, typer.Option(help="Your Kaggle username")],
+    slug: Annotated[str, typer.Option(help="Dataset slug, e.g. webcam-gaze-cs5330")],
+    title: str = "Webcam Point-of-Gaze Dataset",
+    visibility: str = typer.Option("private", help="private | public"),
+    include_frames: bool = typer.Option(False, help="Also copy full camera frames (large)"),
+    crops: bool = typer.Option(True, "--crops/--no-crops"),
+    confirm_public: bool = typer.Option(False, help="Required for a public export"),
+    data_dir: DataDir = None,
+) -> None:
+    """Build a Kaggle dataset folder (consent-filtered). Does not upload anything."""
+    from pogbench.export.kaggle import export_kaggle
+    from pogbench.validate import find_sessions
+
+    if visibility not in ("private", "public"):
+        raise typer.BadParameter("visibility must be private or public")
+    paths = get_paths(data_dir)
+    report = export_kaggle(
+        find_sessions(sessions), paths.derived, out, owner=owner, slug=slug, title=title,
+        visibility=visibility, include_frames=include_frames, include_crops=crops,  # type: ignore[arg-type]
+        confirm_public=confirm_public,
+    )
+    typer.echo(report.format())
+    flag = " --public" if visibility == "public" else ""
+    typer.echo("\nTo upload (needs the kaggle CLI and ~/.kaggle/kaggle.json):")
+    typer.echo(f"  first time:  kaggle datasets create -p \"{out}\" --dir-mode zip{flag}")
+    typer.echo(f"  new version: kaggle datasets version -p \"{out}\" --dir-mode zip -m \"describe the change\"")
+
+
+@app.command("calibrate-camera")
+def calibrate_camera(
+    images: Path,
+    pattern: str = typer.Option("9x6", help="Inner corners, columns x rows"),
+    square_mm: float = typer.Option(25.0, help="Printed square size"),
+    device: str | None = typer.Option(None, help="Save the result into this device profile"),
+    data_dir: DataDir = None,
+) -> None:
+    """Checkerboard calibration from a folder of photos."""
+    from pogbench.collect.devices import load_profile, save_profile
+    from pogbench.geometry.camera import calibrate_checkerboard
+
+    cols, rows = (int(x) for x in pattern.lower().split("x"))
+    k, used = calibrate_checkerboard(sorted(images.glob("*.jpg")) + sorted(images.glob("*.png")), (cols, rows), square_mm)
+    typer.echo(json.dumps(k.model_dump(), indent=2))
+    typer.echo(f"{len(used)} photos used, reprojection error {k.rms_px:.3f} px")
+    if device:
+        paths = get_paths(data_dir).ensure()
+        profile = load_profile(paths.devices, device)
+        profile.intrinsics[f"{k.width}x{k.height}"] = k
+        save_profile(paths.devices, profile)
+        typer.echo(f"saved to device profile {device}")
+
+
+@app.command()
+def simulate(
+    out: Path,
+    protocol: str = "quick_check",
+    participants: int = typer.Option(1, help="Number of simulated participants"),
+    seed: int = 0,
+) -> None:
+    """Write simulated sessions that follow the data contract (for testing the pipeline)."""
+    from pogbench.collect.simulate import simulate_session
+
+    for i in range(participants):
+        root = simulate_session(out, protocol, seed=seed + i, participant_id=f"SIM{i + 1:02d}")
+        typer.echo(root)
+
+
+@app.command("make-example")
+def make_example(out: Path = Path("examples")) -> None:
+    """Regenerate examples/session_example (tiny simulated session in the contract format)."""
+    from pogbench.collect.simulate import simulate_session
+
+    target = out / "session_example"
+    if target.exists():
+        shutil.rmtree(target)
+    root = simulate_session(out, "quick_check", seed=7, participant_id="EXAMPLE",
+                            camera_size=(160, 120), fps=12.0, session_id="session_example")
+    typer.echo(f"wrote {root}")
+
+
+if __name__ == "__main__":
+    app()
