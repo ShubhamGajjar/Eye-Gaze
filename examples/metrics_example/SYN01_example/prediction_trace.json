@@ -1,0 +1,20 @@
+{
+  "source": "model:example",
+  "kind": "prediction",
+  "reference_type": null,
+  "claim": null,
+  "session_id": "SYN01_example",
+  "participant_id": "SYN01",
+  "variant": "raw",
+  "model": {
+    "name": "example",
+    "version": "hand-made"
+  },
+  "trained_on": [],
+  "calibration": {},
+  "confidence_meaning": null,
+  "nominal_period_ms": 100.0,
+  "notes": [
+    "hand-made imperfect prediction: 200 ms late, lost face, dropped frames, a 100 ms gap"
+  ]
+}

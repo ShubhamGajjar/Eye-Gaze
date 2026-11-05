@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "session_id": "SYN01_example",
+  "status": "complete",
+  "created_at": "2026-11-04T12:00:00Z",
+  "ended_at": "2026-11-04T12:00:18Z",
+  "participant": {
+    "participant_id": "SYN01",
+    "age_group": "adult",
+    "age_years": null,
+    "vision_correction": "none",
+    "eye_color": null,
+    "skin_tone_mst": null,
+    "gender": null,
+    "notes": null,
+    "is_minor": false
+  },
+  "consent": {
+    "recording": true,
+    "share": "team_only",
+    "guardian_consent": false,
+    "child_assent": false,
+    "form_version": "v1",
+    "obtained_by": "example"
+  },
+  "device_id": "example-screen",
+  "screen": {
+    "width_css": 1920.0,
+    "height_css": 1080.0,
+    "screen_width_css": null,
+    "screen_height_css": null,
+    "device_pixel_ratio": 1.0,
+    "px_per_mm": 4.0,
+    "px_per_mm_source": "manual",
+    "refresh_hz": 60.0,
+    "color_depth": null,
+    "fullscreen": true,
+    "width_mm": 480.0,
+    "height_mm": 270.0
+  },
+  "camera": {
+    "label": "none (synthetic traces)",
+    "width": 640,
+    "height": 480,
+    "frame_rate": 10.0,
+    "offset_mm": [
+      240.0,
+      -6.0
+    ],
+    "mirrored_storage": false,
+    "intrinsics": null,
+    "effects_checklist_confirmed": true,
+    "effects_reported": {}
+  },
+  "capture": {
+    "jpeg_quality": 0.9,
+    "timestamp_source": "synthetic",
+    "time_origin_epoch_ms": 0.0,
+    "user_agent": "",
+    "live_qc": false
+  },
+  "protocol": {
+    "name": "metrics_example",
+    "version": 1,
+    "profile": "adult",
+    "seed": 0,
+    "schedule_sha256": "ff0d0d2dc65675babf8b62f5052acf3ab81f9a2d78b20674616043df4b44b49e"
+  },
+  "precheck": null,
+  "environment": {
+    "lighting": "unknown",
+    "location": "unknown",
+    "notes": null
+  },
+  "stats": {
+    "n_frames": 0,
+    "duration_ms": 0.0,
+    "effective_fps": 0.0,
+    "median_frame_interval_ms": null,
+    "dropped_frames_est": 0,
+    "probes_total": 0,
+    "probes_correct": 0,
+    "requeued_trials": 0,
+    "pauses": 0
+  },
+  "app": {
+    "pogbench_version": "0.1.0",
+    "git_commit": null,
+    "server_os": "",
+    "python": ""
+  }
+}

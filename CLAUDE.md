@@ -12,8 +12,9 @@ command, layout, or convention changes, update this file in the same change.
 - Team: Shubham Gajjar, Samuel Gnanam, Bhavya Sree Pyla.
 - Workstreams: **A — dataset** (recorder, contracts, labels, Kaggle release),
   **B — models + metric definitions**, **C — pipeline** (train / test / report).
-- **Current focus: workstream A (dataset).** B and C have skeleton modules with docstrings
-  describing what to build; don't invent implementations for them unasked.
+- **Current focus: workstream A (dataset).** Workstream C's evaluation pipeline is built (Layout,
+  `docs/user_guide.md`); B's model adapters and final metric definitions are still to come —
+  don't invent them unasked (`landmark_ridge` is a labelled baseline, not B's model).
 - Primary dev machine: MacBook Pro, Apple M5 Pro (macOS). Everything must also run on
   Windows and Linux; GPU training later (CUDA on the NEU cluster, MPS on Macs).
 
@@ -34,6 +35,9 @@ uv run pogbench export kaggle data/raw --out DIR --owner U --slug S   # local fo
 uv run pogbench simulate DIR --participants 3                          # contract-valid fake sessions
 uv run pogbench make-example          # regenerate examples/session_example (committed)
 uv run pogbench recover data/raw/<id> # finalize a session left open by a crash
+uv run pogbench evaluate configs/experiments/recorded_sessions.yaml   # pipeline → runs/<name>/report.md
+uv run pogbench metrics-example       # worked example vs hand-calculated answers (expected.json)
+uv run pogbench train EXP --participants P1,P2   # optional: population baseline on training participants
 ```
 
 Browser end-to-end check (real recorder, fake camera): either `uv sync --group e2e` then
@@ -60,7 +64,15 @@ validate. `?auto=1` skips the face check and answers probes; `?dev=1` shows esca
   model), `static/` (vanilla JS: `viewer.js`, `plots.js`).
 - `src/pogbench/export/kaggle.py`, `data/` (session loader, splits), `validate.py`,
   `hardware.py`, `config.py`, `registry.py`, `manifest.py`.
-- `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`.
+- Pipeline (workstream C): `runner.py` (experiment YAML → `runs/<name>/`), `contracts/trace.py`
+  (gaze traces + sidecars, `usable_label_mask`), `groundtruth.py`, `events.py` (AOI trials, state
+  timelines), `metrics/` (`psycho.py` behavioural, `cv.py` spatial, `direction.py` left/centre/right
+  confusion matrix, `settings.py`), `analysis/`
+  (compare, agreement, stats, alignment, inject, slices), `models/adapters/` (`landmark_ridge`
+  baseline, `geometry_check` / `noisy_oracle` diagnostics), `models/image_runner.py`,
+  `models/train.py`, `calibration.py`, `filters.py`, `report/`, `worked_example.py`. Docs:
+  `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`, `docs/pipeline_needs_from_data.md`.
+- `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`. `runs/` (gitignored) holds pipeline runs and `runs/_cache/`.
 
 ## Conventions that must not drift
 
@@ -77,6 +89,10 @@ validate. `?auto=1` skips the face check and answers probes; `?dev=1` shows esca
   image) are identical in `face.js` and `geometry/angles.py` — change both or neither.
 - Labels are valid only in settled windows; consumers filter with
   `label_valid_face & (attention_ok != False)` and split **by participant** (`data/splits.py`).
+- Pipeline outcomes: malformed input is rejected; input that can't support an analysis makes it
+  `unavailable`; failing an eligibility rule is `excluded`; otherwise `ok` / `no_response` /
+  `uncertain` / `undefined` — always with a reason. Thresholds are demonstration choices in
+  `configs/metrics/*.yaml`. Displayed targets only support "agreement with intended looking".
 - Contract changes: adding columns/events is fine; renaming/removing bumps `SCHEMA_VERSION`
   and updates validator, docs and tests together.
 

@@ -1,0 +1,12 @@
+# DEMONSTRATION CHOICES for the worked example only (not project requirements).
+# Same as configs/metrics/demonstration.yaml except the sample gap: the example's traces are
+# regular 100 ms samples, so a sample covers exactly the 100 ms until the next one.
+status: demonstration
+anchor_event: cue_spoken
+window_ms: [0, 2000]
+min_coverage: 0.5
+min_look_ms: 200
+max_sample_gap_ms: 100
+latency_requires_start_on: distractor
+direction:
+  boundary_margin: 0.0

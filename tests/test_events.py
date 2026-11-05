@@ -1,0 +1,85 @@
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pogbench.collect.simulate import simulate_session
+from pogbench.data.sessions import load_session
+from pogbench.events import (
+    AOI,
+    NO_DATA,
+    clip,
+    sample_states,
+    time_in,
+    timeline,
+    trials_from_session,
+)
+from pogbench.worked_example import build_example
+
+
+@pytest.fixture(scope="module")
+def example_root(tmp_path_factory) -> Path:
+    return build_example(tmp_path_factory.mktemp("example"))
+
+
+def test_timeline_uses_timestamps_and_max_gap():
+    spans = timeline(np.array([0.0, 100.0, 200.0, 600.0]), ["A", "A", "A", "B"], max_gap_ms=100, nominal_period_ms=100)
+    assert [(s.start, s.end, s.state) for s in spans] == [(0, 300, "A"), (300, 600, NO_DATA), (600, 700, "B")]
+    window = clip(spans, 250, 800)
+    assert time_in(window, {"A"}) == 50 and time_in(window, {NO_DATA}) == 300 + 100
+
+
+def test_sample_states_keep_distinctions():
+    aois = [AOI("L", 0, 0, 100, 100), AOI("R", 200, 0, 300, 100)]
+    tr = pd.DataFrame({
+        "t_ms": np.arange(7.0),
+        "x_px": [50, 250, 150, -10, np.nan, np.nan, np.nan], "y_px": [50, 50, 50, 50, np.nan, np.nan, np.nan],
+        "status": ["ok", "ok", "ok", "ok", "blink", "no_face", "ok"],
+        "label": ["", "", "", "", "", "", "away"],
+    })
+    assert sample_states(tr, aois, 1000, 500).tolist() == ["L", "R", "elsewhere", "offscreen", "blink", "track_fail", "offscreen"]
+
+
+def test_aoi_edges_are_half_open():
+    a = AOI("A", 0, 0, 100, 100)
+    assert a.contains(np.array([0.0, 99.9, 100.0]), np.array([0.0, 50.0, 50.0])).tolist() == [True, True, False]
+
+
+def test_trials_from_recorder_files(example_root):
+    trials = trials_from_session(load_session(example_root))
+    assert [t.key for t in trials] == ["b0t0", "b0t1", "b0t2", "b0t3"]
+    assert [t.target for t in trials] == ["star", "ball", "star", "star"]
+    assert [t.anchor_ms for t in trials] == [1500.0, 6000.0, 10500.0, 15000.0]
+    ball = trials[0].aois[0]
+    assert (ball.aoi_id, ball.x0, ball.x1, ball.y0, ball.y1) == ("ball", 180.0, 780.0, 270.0, 810.0)
+    assert trials[1].distractors == ("star",)
+
+
+def test_missing_anchor_is_unavailable_not_an_error(example_root):
+    trials = trials_from_session(load_session(example_root), anchor_event="cue_noun_onset")
+    assert all(t.anchor_ms is None for t in trials)
+    assert "no 'cue_noun_onset' event logged" in trials[0].missing()[0]
+
+
+def test_malformed_layouts_are_rejected(example_root, tmp_path):
+    copy = tmp_path / example_root.name
+    shutil.copytree(example_root, copy)
+    layout = json.loads((copy / "aois.json").read_text())
+    layout["trials"][0]["aois"][1]["x_norm"] = 0.3  # star moved onto the ball
+    (copy / "aois.json").write_text(json.dumps(layout))
+    with pytest.raises(ValueError, match="overlap"):
+        trials_from_session(load_session(copy))
+
+
+def test_simulated_aoi_session_without_cue_spoken(tmp_path):
+    """The simulator logs cue_on but not cue_spoken: trials build, the default anchor is missing."""
+    root = simulate_session(tmp_path, "adult_standard", seed=3, camera_size=(64, 48), fps=4.0)
+    s = load_session(root)
+    trials = trials_from_session(s)
+    assert len(trials) == 8 and all(t.target in {a.aoi_id for a in t.aois} for t in trials)
+    assert {t.condition for t in trials} == {"learning", "recall"}
+    assert all(t.anchor_ms is None for t in trials)
+    assert all(t.anchor_ms is not None for t in trials_from_session(s, anchor_event="cue_on"))

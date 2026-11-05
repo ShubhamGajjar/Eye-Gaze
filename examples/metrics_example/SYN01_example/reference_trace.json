@@ -1,0 +1,17 @@
+{
+  "source": "synthetic",
+  "kind": "reference",
+  "reference_type": "synthetic",
+  "claim": "software check against exact synthetic answers (not a model validation)",
+  "session_id": "SYN01_example",
+  "participant_id": "SYN01",
+  "variant": "raw",
+  "model": {},
+  "trained_on": [],
+  "calibration": {},
+  "confidence_meaning": null,
+  "nominal_period_ms": 100.0,
+  "notes": [
+    "exact synthetic looking behaviour for the worked example"
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "trials": [
+    {
+      "block": 0,
+      "trial": 0,
+      "t_ms": 0.0,
+      "condition": "learning",
+      "aois": [
+        {
+          "id": "ball",
+          "shape": "circle",
+          "color": "#3e8ef7",
+          "word": "ball",
+          "x_norm": 0.25,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        },
+        {
+          "id": "star",
+          "shape": "star",
+          "color": "#f5c542",
+          "word": "star",
+          "x_norm": 0.75,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        }
+      ]
+    },
+    {
+      "block": 0,
+      "trial": 1,
+      "t_ms": 4500.0,
+      "condition": "learning",
+      "aois": [
+        {
+          "id": "ball",
+          "shape": "circle",
+          "color": "#3e8ef7",
+          "word": "ball",
+          "x_norm": 0.25,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        },
+        {
+          "id": "star",
+          "shape": "star",
+          "color": "#f5c542",
+          "word": "star",
+          "x_norm": 0.75,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        }
+      ]
+    },
+    {
+      "block": 0,
+      "trial": 2,
+      "t_ms": 9000.0,
+      "condition": "learning",
+      "aois": [
+        {
+          "id": "ball",
+          "shape": "circle",
+          "color": "#3e8ef7",
+          "word": "ball",
+          "x_norm": 0.25,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        },
+        {
+          "id": "star",
+          "shape": "star",
+          "color": "#f5c542",
+          "word": "star",
+          "x_norm": 0.75,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        }
+      ]
+    },
+    {
+      "block": 0,
+      "trial": 3,
+      "t_ms": 13500.0,
+      "condition": "learning",
+      "aois": [
+        {
+          "id": "ball",
+          "shape": "circle",
+          "color": "#3e8ef7",
+          "word": "ball",
+          "x_norm": 0.25,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        },
+        {
+          "id": "star",
+          "shape": "star",
+          "color": "#f5c542",
+          "word": "star",
+          "x_norm": 0.75,
+          "y_norm": 0.5,
+          "w_norm": 0.3125,
+          "h_norm": 0.5
+        }
+      ]
+    }
+  ]
+}

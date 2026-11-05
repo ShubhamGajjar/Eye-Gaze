@@ -1,0 +1,18 @@
+{
+  "schema": "pogbench.schedule/1",
+  "protocol": {
+    "name": "metrics_example",
+    "version": 1,
+    "profile": "adult",
+    "description": "Worked example: four 2-object AOI trials",
+    "seed": 0
+  },
+  "blocks": [
+    {
+      "index": 0,
+      "type": "aoi",
+      "name": "aoi_cued",
+      "trials": []
+    }
+  ]
+}

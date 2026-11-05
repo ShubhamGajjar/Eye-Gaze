@@ -1,0 +1,236 @@
+{
+  "about": "Hand-calculated answers for the worked example (docs/metric_spec.md). Times are relative to the cue; windows are [cue, cue + 2000 ms). Errors are prediction - reference.",
+  "trials": [
+    {
+      "trial": "b0t0",
+      "metric": "coverage",
+      "outcome": "compared",
+      "reference_value": 1.0,
+      "prediction_value": 0.9,
+      "error": -0.1
+    },
+    {
+      "trial": "b0t0",
+      "metric": "dwell_target_ms",
+      "outcome": "compared",
+      "reference_value": 1400,
+      "prediction_value": 1000,
+      "error": -400
+    },
+    {
+      "trial": "b0t0",
+      "metric": "dwell_distractor_ms",
+      "outcome": "compared",
+      "reference_value": 600,
+      "prediction_value": 800,
+      "error": 200
+    },
+    {
+      "trial": "b0t0",
+      "metric": "dwell_elsewhere_ms",
+      "outcome": "compared",
+      "reference_value": 0,
+      "prediction_value": 0,
+      "error": 0
+    },
+    {
+      "trial": "b0t0",
+      "metric": "prop_target",
+      "outcome": "compared",
+      "reference_value": 0.7,
+      "prediction_value": 0.5555555555555556,
+      "error": -0.14444444444444443
+    },
+    {
+      "trial": "b0t0",
+      "metric": "latency_ms",
+      "outcome": "compared",
+      "reference_value": 600,
+      "prediction_value": 800,
+      "error": 200
+    },
+    {
+      "trial": "b0t1",
+      "metric": "coverage",
+      "outcome": "compared",
+      "reference_value": 1.0,
+      "prediction_value": 1.0,
+      "error": 0.0
+    },
+    {
+      "trial": "b0t1",
+      "metric": "dwell_target_ms",
+      "outcome": "compared",
+      "reference_value": 0,
+      "prediction_value": 100,
+      "error": 100
+    },
+    {
+      "trial": "b0t1",
+      "metric": "dwell_distractor_ms",
+      "outcome": "compared",
+      "reference_value": 2000,
+      "prediction_value": 1800,
+      "error": -200
+    },
+    {
+      "trial": "b0t1",
+      "metric": "dwell_elsewhere_ms",
+      "outcome": "compared",
+      "reference_value": 0,
+      "prediction_value": 100,
+      "error": 100
+    },
+    {
+      "trial": "b0t1",
+      "metric": "prop_target",
+      "outcome": "compared",
+      "reference_value": 0.0,
+      "prediction_value": 0.05263157894736842,
+      "error": 0.05263157894736842
+    },
+    {
+      "trial": "b0t1",
+      "metric": "latency_ms",
+      "outcome": "agree_no_response"
+    },
+    {
+      "trial": "b0t2",
+      "metric": "coverage",
+      "outcome": "compared",
+      "reference_value": 1.0,
+      "prediction_value": 0.35,
+      "error": -0.65
+    },
+    {
+      "trial": "b0t2",
+      "metric": "dwell_target_ms",
+      "outcome": "not_compared",
+      "reason_contains": "coverage 0.35 < 0.5"
+    },
+    {
+      "trial": "b0t2",
+      "metric": "prop_target",
+      "outcome": "not_compared",
+      "reason_contains": "coverage 0.35 < 0.5"
+    },
+    {
+      "trial": "b0t2",
+      "metric": "latency_ms",
+      "outcome": "not_compared",
+      "reason_contains": "coverage 0.35 < 0.5"
+    },
+    {
+      "trial": "b0t3",
+      "metric": "coverage",
+      "outcome": "compared",
+      "reference_value": 1.0,
+      "prediction_value": 0.95,
+      "error": -0.05
+    },
+    {
+      "trial": "b0t3",
+      "metric": "dwell_target_ms",
+      "outcome": "compared",
+      "reference_value": 1200,
+      "prediction_value": 200,
+      "error": -1000
+    },
+    {
+      "trial": "b0t3",
+      "metric": "dwell_distractor_ms",
+      "outcome": "compared",
+      "reference_value": 800,
+      "prediction_value": 1700,
+      "error": 900
+    },
+    {
+      "trial": "b0t3",
+      "metric": "prop_target",
+      "outcome": "compared",
+      "reference_value": 0.6,
+      "prediction_value": 0.10526315789473684,
+      "error": -0.49473684210526314
+    },
+    {
+      "trial": "b0t3",
+      "metric": "latency_ms",
+      "outcome": "not_compared",
+      "reason_contains": "prediction uncertain"
+    }
+  ],
+  "summary": {
+    "dwell_target_ms": {
+      "compared": 3,
+      "trials": 4,
+      "bias": -433.3333333333333,
+      "mae": 500.0
+    },
+    "prop_target": {
+      "compared": 3,
+      "trials": 4,
+      "bias": -0.19551656920077973,
+      "mae": 0.23060428849902534
+    },
+    "latency_ms": {
+      "compared": 1,
+      "trials": 4,
+      "bias": 200.0,
+      "mae": 200.0
+    },
+    "coverage": {
+      "compared": 4,
+      "trials": 4,
+      "bias": -0.2,
+      "mae": 0.2
+    }
+  },
+  "direction": {
+    "prediction": "example_prediction",
+    "about": "Hand count: trial 1 late shift 2 right->left + 2 no face; trial 2 one right->left, one right->centre; trial 3 7 no face + 6 dropped frames; trial 4 19 right->left + 1 no face.",
+    "matrix": {
+      "left": {
+        "left": 62,
+        "centre": 0,
+        "right": 0,
+        "off-screen": 0,
+        "no prediction": 2
+      },
+      "centre": {
+        "left": 0,
+        "centre": 0,
+        "right": 0,
+        "off-screen": 0,
+        "no prediction": 0
+      },
+      "right": {
+        "left": 22,
+        "centre": 1,
+        "right": 79,
+        "off-screen": 0,
+        "no prediction": 14
+      },
+      "off-screen": {
+        "left": 0,
+        "centre": 0,
+        "right": 0,
+        "off-screen": 0,
+        "no prediction": 0
+      }
+    },
+    "frames": 180,
+    "accuracy": 0.7833333333333333,
+    "accuracy_predicted": 0.8597560975609756,
+    "no_prediction_rate": 0.08888888888888889,
+    "kappa": 0.723257520176082,
+    "recall": {
+      "left": 0.96875,
+      "right": 0.6810344827586207
+    },
+    "precision": {
+      "left": 0.7380952380952381,
+      "centre": 0.0,
+      "right": 1.0
+    }
+  }
+}

@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from pogbench.config import get_paths
+
+# Windows consoles default to cp1252, which cannot encode characters such as "→"; printing one
+# crashed `pogbench annotate` after it had finished. Replace them instead of failing.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 
 app = typer.Typer(help="Point-of-gaze dataset recorder and evaluation pipeline.", no_args_is_help=True)
 export_app = typer.Typer(help="Package sessions for sharing.", no_args_is_help=True)
@@ -248,6 +255,89 @@ def make_example(out: Path = Path("examples")) -> None:
     root = simulate_session(out, "quick_check", seed=7, participant_id="EXAMPLE",
                             camera_size=(160, 120), fps=12.0, session_id="session_example")
     typer.echo(f"wrote {root}")
+
+
+def _g(v: object) -> str:
+    return f"{v:.3g}" if isinstance(v, float) else str(v)
+
+
+@app.command()
+def evaluate(
+    inputs: Annotated[list[Path], typer.Argument(help="An experiment YAML, or session folders / folders of sessions")],
+    out: Path | None = typer.Option(None, help="Run folder (default runs/<experiment name>)"),
+    settings: Path | None = typer.Option(None, help="Measurement settings YAML (when given session folders)"),
+    cache: bool = typer.Option(True, "--cache/--no-cache", help="Reuse cached model predictions"),
+    data_dir: DataDir = None,
+) -> None:
+    """Run the pipeline: validate, reference, predict, measure, compare, report (runs/<name>/)."""
+    from pogbench.runner import Experiment, load_experiment, run_experiment
+
+    paths = get_paths(data_dir)
+    if len(inputs) == 1 and inputs[0].suffix in (".yaml", ".yml"):
+        exp = load_experiment(inputs[0], paths.repo)
+    else:
+        exp = Experiment(name="evaluate", sessions=[p.resolve() for p in inputs],
+                         settings=settings or paths.repo / "configs" / "metrics" / "demonstration.yaml")
+    run = run_experiment(exp, paths, out, use_cache=cache)
+    summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
+    for r in summary["sessions"]:
+        typer.echo(f"{r['status']:<9} {r['session']}")
+    for name, s in summary["spatial"].items():
+        typer.echo(f"spatial   {name}: median error {_g(s.get('error_deg_median_median_over_sessions'))} deg, "
+                   f"data loss {_g(s.get('data_loss_median_over_sessions'))} over {s['sessions']} session(s)")
+    for s in summary["behavioural"]:
+        typer.echo(f"behaviour {s['prediction']} {s['metric']}: {s['compared']}/{s['trials']} compared, "
+                   f"bias {_g(s['bias'])}")
+    for w in summary["warnings"]:
+        typer.echo(f"warning   {w}")
+    typer.echo(f"report    {run / 'report.md'}")
+
+
+@app.command()
+def train(
+    experiment: Path,
+    participants: str = typer.Option(..., help="Comma-separated ids of the training participants"),
+    out: Path | None = typer.Option(None, help="Artifact path (default runs/models/<experiment>-population.json)"),
+    ridge: float = 1.0,
+    data_dir: DataDir = None,
+) -> None:
+    """Optional training: fit the population baseline on the training participants only."""
+    from pogbench.data.derived import load_derived
+    from pogbench.data.sessions import load_session
+    from pogbench.models.base import SessionInputs
+    from pogbench.models.train import save_artifact, train_landmark_ridge
+    from pogbench.runner import load_experiment
+    from pogbench.validate import find_sessions
+
+    paths = get_paths(data_dir)
+    exp = load_experiment(experiment, paths.repo)
+    inputs = []
+    for root in find_sessions(exp.sessions):
+        s = load_session(root)
+        inputs.append(SessionInputs(session=s, derived=load_derived(paths.derived, s.session_id)))
+    people = [p.strip() for p in participants.split(",") if p.strip()]
+    art = train_landmark_ridge(inputs, people, ridge)
+    target = out or paths.repo / "runs" / "models" / f"{exp.name}-population.json"
+    save_artifact(target, art)
+    typer.echo(f"trained on {', '.join(art['trained_on'])} ({art['frames']} frames, "
+               f"{len(art['sessions'])} sessions) -> {target}")
+    typer.echo(f"use it with:  - {{model: landmark_ridge, artifact: {target}}}")
+
+
+@app.command("metrics-example")
+def metrics_example(out: Path | None = typer.Option(None, help="Run folder (default runs/metrics_example)")) -> None:
+    """Run the worked example and check it against the hand-calculated answers."""
+    from pogbench.runner import load_experiment, run_experiment
+    from pogbench.worked_example import check_run
+
+    paths = get_paths()
+    folder = paths.repo / "examples" / "metrics_example"
+    run = run_experiment(load_experiment(folder / "experiment.yaml", paths.repo), paths, out, use_cache=False)
+    failures = check_run(run, folder / "expected.json")
+    for f in failures:
+        typer.echo(f"  MISMATCH {f}")
+    typer.echo(f"{'PASS' if not failures else 'FAIL'}  worked example ({run / 'report.md'})")
+    raise typer.Exit(0 if not failures else 1)
 
 
 if __name__ == "__main__":

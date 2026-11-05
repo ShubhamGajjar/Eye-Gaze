@@ -1,0 +1,10 @@
+name: metrics_example
+description: >
+  Worked example with hand-calculated answers (docs/metric_spec.md). Four 2-object AOI trials in
+  the recorder's formats; the reference and the prediction are synthetic 100 ms traces, no video.
+sessions: [examples/metrics_example/SYN01_example]
+settings: examples/metrics_example/settings.yaml
+validate: false
+reference: {type: file, file: reference_trace.csv}
+predictions:
+  - {trace: prediction_trace.csv, name: example_prediction}

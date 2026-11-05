@@ -1,2 +1,9 @@
-"""One file per model adapter (resnet_baseline.py, noisy_oracle.py, ...), each registered
-with ``@MODELS.register("<name>")``."""
+"""One file per model adapter, each registered with ``@MODELS.register("<name>")``.
+
+* ``landmark_ridge`` — baseline (iris position + head pose → screen), not workstream B's model
+* ``noisy_oracle``, ``geometry_check`` — diagnostics that read the reference on purpose
+
+Importing this package registers them all.
+"""
+
+from pogbench.models.adapters import diagnostics, landmark_ridge  # noqa: F401

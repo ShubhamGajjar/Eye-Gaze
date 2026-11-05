@@ -1,0 +1,46 @@
+# DEMONSTRATION CHOICES — every value here is adjustable and is NOT a project requirement.
+# Workstream B and the client choose the real thresholds for the intended analysis
+# (docs/metric_spec.md). The report prints this table under "Demonstration choices".
+status: demonstration
+
+# Anchor for the analysis window and for latency. The recorder logs `cue_spoken` when speech
+# synthesis starts, which is before the noun is heard; switch to a noun-onset event once the
+# recorder logs one (docs/pipeline_needs_from_data.md).
+anchor_event: cue_spoken
+
+# Dwell and proportion use [anchor + start, anchor + end); latency searches [anchor, anchor + end).
+window_ms: [0, 2000]
+
+# A trial counts only if at least this fraction of the window is observed (not blink, lost
+# face or missing frames). 0.5 may be too lenient for some measures; it can differ per metric.
+min_coverage: 0.5
+
+# A "look" needs this much continuous time on the target before it counts for latency.
+min_look_ms: 200
+
+# A camera frame covers the time until the next frame, but never more than this. At 30 fps the
+# frame period is ~33 ms, so 50 ms tolerates timing jitter without bridging dropped frames.
+max_sample_gap_ms: 50
+
+# Latency is defined only for trials that start on a distractor (looking-while-listening style).
+latency_requires_start_on: distractor
+
+per_metric: {}
+
+# "Directionally correct": each frame is classed left / centre / right third of the screen, or
+# off-screen, for the reference and the prediction (confusion matrix + accuracy + Cohen's kappa).
+# boundary_margin leaves out reference frames this close (fraction of the screen width) to the
+# edge of a third, where one pixel of error flips the class; 0 scores every frame.
+direction:
+  boundary_margin: 0.0
+
+spatial:
+  max_pair_dt_ms: 20
+  min_frames: 10
+  pursuit_lag_max_ms: 500
+
+statistics:
+  min_participants: 5
+  bootstrap: 2000
+  seed: 0
+  min_group_participants: 5

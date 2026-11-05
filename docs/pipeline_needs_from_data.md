@@ -1,0 +1,57 @@
+# What the pipeline needs from the dataset (for workstream A)
+
+Draft from workstream C after running the pipeline on the first three recordings
+(`P001`, `PFCRUH`, `PFVLJJ`, all `quick_check`). The data contract is in good shape: the spatial
+half of the pipeline runs on it unchanged, and the geometry check (replaying the dataset's own
+gaze labels through the screen mapping) lands on the target to within 0.00002 px. The items
+below are what stands between the recordings and **behavioural** results the client can trust.
+
+Everything here is a proposal. Adding columns, events and files is backwards compatible;
+the one rename is marked and needs the team's agreement (CLAUDE.md, "Contract changes").
+
+## Fix before recording anyone else (a re-run cannot repair these)
+
+| # | Issue seen in the data | Why it matters | Proposed change |
+|---|---|---|---|
+| 1 | No record of where people actually looked — only where they were asked to look | Latency and look durations are *unavailable* against displayed targets; dwell is only "agreement with intended looking" | Hand coding: `annotations.csv` (below) and a coding mode in the viewer; two coders on ~25 % of AOI and saccade trials |
+| 2 | `cue_spoken` is when speech synthesis *starts*; the noun comes later, and machines without voices fall back to a tone | The anchor for latency and the analysis window is off by an unknown, voice-dependent amount | Pre-recorded audio clips with a measured noun onset, played with Web Audio; log `cue_noun_onset` with `t_uncertainty_ms` |
+| 3 | Sync flash not detected in 6/6 flashes (contrast 0.5–4.2 < 5); `display_latency_ms_used = 0` | Display-to-camera delay is unknown, silently | Measure the flash on the face region (not the whole frame), lengthen or repeat it; `annotate` and `validate` warn when sync is unmeasured |
+| 4 | `adult_standard` has 8 AOI trials (≈ 4–5 start on a distractor) | Too few per person for latency or proportion | 24–32 AOI trials; trim random points / pursuit to keep ~10 min |
+| 5 | `P001` and `PFCRUH`: same device and operator, 6 min apart, distance 544 vs 553 mm, iris 29.5 vs 29.0 px | Looks like one person under two IDs; `splits.py` would put them on both sides (the pipeline now warns) | A participant registry kept offline; the recorder picks an existing ID |
+| 6 | Only 25–41 s `quick_check` sessions so far | No AOI, saccade, look-away or validation block has been exercised | One full `adult_standard` pilot after 1–5 |
+
+## Fix in code (existing recordings can be re-run)
+
+| # | Issue | Proposed change |
+|---|---|---|
+| 7 | "Usable label" was defined three ways (`target_trace` used `label_valid` only) | **Done in C's code:** `contracts.trace.usable_label_mask` = `label_valid_face & attention_ok != False`, used by `target_trace`, the baseline and calibration. Suggest a `label_usable` column in `labels.parquet` with the same rule |
+| 8 | Camera intrinsics are `fov_prior` in every session; `data/devices/mbp5/calibration` has 2 photos | 15–20 checkerboard views per laptop (`pogbench calibrate-camera`); angular errors and crops are approximate until then |
+| 9 | `frames.csv` rows are not in frame order (row 0 is frame 1) | Sort on finalize in `writer.py`; loaders already sort |
+| 10 | `PFVLJJ` fell back to `rvfc_presentation` timestamps without a validator warning | Warn when `timestamp_source != rvfc_captureTime` |
+| 11 | `block_role: train` reads like a participant split | **Rename (needs agreement):** `task`; participants are split by `splits.py`, not by block |
+| 12 | No per-event timing uncertainty | Add `t_uncertainty_ms` to `events.csv` (draw → photons for visual events, audio output latency for cues) |
+| 13 | `stimulus.csv` logs ~70 rows/s on a 120 Hz screen | Either the page drops animation frames while recording (worth knowing) or the docs should say "per drawn frame" |
+| 14 | The simulator logs `cue_on` but not `cue_spoken` (the recorder logs both) | Emit `cue_spoken` in `simulate.py` so simulated sessions match real ones |
+| 15 | ~4.6–8 MB/s of JPEGs → 2–4 GB per 8-min session | Plan team storage (cluster / external drive); keep crops for sharing |
+
+## Proposed file: `annotations.csv` (hand coding)
+
+One row per coded interval, on the session clock, next to the session's other files:
+
+```
+t_start_ms,t_end_ms,code,coder_id
+291120.4,291890.1,ball,coderA
+291890.1,292010.3,uncertain,coderA
+292010.3,293500.0,star,coderA
+```
+
+`code` is an AOI id, `away` (looking off screen) or `uncertain` (could not tell). Uncoded and
+uncertain time stays unknown. One coder per reference; a second coder's file gives the human
+ceiling (Cohen's κ, `analysis.agreement.cohen_kappa`). The pipeline already reads this format
+(`groundtruth.from_annotations`, experiment `reference: {type: human_coding, coder: coderA}`).
+
+## Proposed event: `cue_noun_onset`
+
+`t_ms` = when the noun's first phoneme reaches the speakers (clip start + measured offset +
+`AudioContext.outputLatency`), `aoi` = the named object, `data.t_uncertainty_ms`. Then set
+`anchor_event: cue_noun_onset` in `configs/metrics/*.yaml`; nothing else changes.

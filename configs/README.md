@@ -8,5 +8,5 @@
 | `models/` | One YAML per model adapter + weights | B — models |
 | `metrics/` | The metric spec: one entry per metric, with hand-computed test cases | B — metrics |
 | `filters/` | Trace filter settings | C |
-| `experiments/` | Experiment grids for `pogbench run` | C |
+| `experiments/` | Experiments for `pogbench evaluate` (see `docs/user_guide.md`) | C |
 | `train/` | Fine-tuning settings per protocol | C |
