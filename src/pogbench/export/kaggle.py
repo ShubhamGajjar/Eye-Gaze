@@ -237,25 +237,27 @@ point-of-gaze project with the `pogbench` recorder. {r.participants} participant
 - `target_cam_*_mm`: target in the camera frame (OpenCV axes: x right, y down, z toward the participant).
 - `label_valid`: the target position is a trustworthy gaze label (point-target phase, eyes
   had time to settle, no pause). `label_valid_face` additionally requires a detected face and no blink.
-- `attention_ok`: outcome of the L/R attention probe in that trial (empty if none).
-- `on_screen` / `offscreen_direction`: instructed look-aways (left/right/down/up).
+- `on_screen` / `offscreen_direction`: instructed look-aways (left/right/down/up); empty for
+  the built-in protocols, which have no look-away task.
 - `aoi_instructed`: the object a spoken cue asked the participant to look at (AOI trials).
 - `gaze_face_pitch_deg`, `gaze_face_yaw_deg`: gaze direction from the face centre (camera frame,
   MPIIGaze convention: pitch up positive, yaw toward the participant's right positive);
   `gaze_norm_*`: the same in the normalized frame that matches the face crops.
 - `head_yaw_deg`, `head_pitch_deg`, `head_roll_deg`, `distance_mm` (from iris size), `blink`.
 
-Recommended training filter: `label_valid_face & (attention_ok != False)`, and always split
-by `participant_id` (use `splits/participants.json`).
+Recommended training filter: `label_valid_face`, and always split by `participant_id`
+(use `splits/participants.json`).
 
 ## Collection
 
 Laptop webcams at the camera's native frame rate (usually 30 fps), every frame stored with its
-capture timestamp on the same clock as the stimulus. Protocol blocks: calibration grid, random
-fixations with attention probes, smooth pursuit, saccades, head motion, look-away, spoken
-object cues, closing validation. Screen size measured with a credit-card check; distance from
-the iris diameter (≈11.7 mm). 3-D gaze angles depend on camera intrinsics (`sessions.csv:
-intrinsics_source`); screen-pixel labels do not.
+capture timestamp on the same clock as the stimulus. Targets are static dots that appear one
+at a time. Each ~1-minute session runs in one go from easy to hard: calibration grid,
+random dots, saccade jumps, small dots along the edges, head motion, spoken object cues,
+closing validation. Screen size
+measured with a credit-card check; distance from the iris diameter (≈11.7 mm). 3-D gaze
+angles depend on camera intrinsics (`sessions.csv: intrinsics_source`); screen-pixel labels
+do not.
 
 ## Consent and permitted use
 

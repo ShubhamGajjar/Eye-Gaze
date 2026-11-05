@@ -70,7 +70,6 @@ def simulate_session(
     camera_size: tuple[int, int] = (320, 240),
     fps: float = 30.0,
     refresh_hz: float = 60.0,
-    probe_accuracy: float = 1.0,
     gaze_lag_ms: float = 250.0,
     flash_latency_ms: float = 60.0,
     session_id: str | None = None,
@@ -109,7 +108,6 @@ def simulate_session(
     events: list[dict[str, Any]] = []
     stim: list[dict[str, Any]] = []
     dt = 1000.0 / refresh_hz
-    aspect = W / H
     t = 1000.0
 
     def ev(name: str, at: float, **f: Any) -> None:
@@ -138,11 +136,10 @@ def simulate_session(
                 t += 1000
             tr = trial["index"]
             ev("trial_start", t, block=b, trial=tr)
-            t_trial = t
             for k, seg in enumerate(trial["segments"]):
-                pos = segment_position(seg, 0.0, aspect)
+                p = segment_position(seg)
                 ev("segment_start", t, block=b, trial=tr,
-                   x_norm=pos[0] if pos else None, y_norm=pos[1] if pos else None,
+                   x_norm=p[0] if p else None, y_norm=p[1] if p else None,
                    data={"segment": k, "kind": seg["kind"], "phase": seg["phase"]})
                 if seg["kind"] == "flash":
                     ev("sync_flash_on", t, block=b, trial=tr)
@@ -152,11 +149,6 @@ def simulate_session(
                 steps = max(1, math.ceil(seg["duration_ms"] / dt))
                 for i in range(steps):
                     st_ms = i * dt
-                    p = segment_position(seg, st_ms, aspect)
-                    probe = trial.get("probe")
-                    show_probe = bool(probe) and k == len(trial["segments"]) - 1 and (t + st_ms - t_trial) >= probe["at_ms"]
-                    if show_probe and not any(e["event"] == "probe_on" and e.get("trial") == tr and e.get("block") == b for e in events[-50:]):
-                        ev("probe_on", t + st_ms, block=b, trial=tr, data={"letter": probe["letter"]})
                     info = seg.get("direction", "") if seg["kind"] == "away" else ""
                     if seg["kind"] == "aoi" and st_ms >= seg["cue_at_ms"]:
                         info = trial["cue"]["aoi"]
@@ -166,20 +158,12 @@ def simulate_session(
                         "t_ms": round(t + st_ms, 3), "block": b, "trial": tr, "segment": k, "phase": seg["phase"],
                         "visible": int(p is not None), "x_norm": p[0] if p else None, "y_norm": p[1] if p else None,
                         "x_px": p[0] * W if p else None, "y_px": p[1] * H if p else None,
-                        "radius_px": 20.0 if p else None, "probe": probe["letter"] if show_probe else "", "info": info,
+                        "radius_px": 20.0 if p else None, "info": info,
                     })
                 t += steps * dt
                 if seg["kind"] == "flash":
                     ev("sync_flash_off", t, block=b, trial=tr)
             ev("trial_end", t, block=b, trial=tr, data={"aborted": False})
-            if trial.get("probe"):
-                on = next(e["t_ms"] for e in reversed(events) if e["event"] == "probe_on" and e.get("trial") == tr)
-                correct = bool(rng.random() < probe_accuracy)
-                letter = trial["probe"]["letter"]
-                key = {"L": "ArrowLeft", "R": "ArrowRight"}[letter if correct else ("R" if letter == "L" else "L")]
-                rt = float(rng.uniform(300, 550))
-                ev("probe_response", on + rt, block=b, trial=tr,
-                   data={"key": key, "letter": letter, "correct": correct, "rt_ms": round(rt)})
         ev("block_end", t, block=b)
     blank_row(t, "blank", None)
     ev("session_end", t)

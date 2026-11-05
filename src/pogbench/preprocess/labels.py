@@ -1,18 +1,16 @@
 """Per-frame labels from the stimulus log — no face model needed.
 
 For every camera frame, find what was on screen at that frame's capture time (the last
-display refresh drawn before it; linear interpolation inside pursuit segments) and decide
+display refresh drawn before it; targets are static dots, so no interpolation) and decide
 whether that target position is a trustworthy gaze label:
 
-* only point-target phases (fixation, saccade, pursuit, head-motion),
-* only after the eyes have had time to land: ``settle_ms`` after a static target appears,
-  ``pursuit_settle_ms`` after a moving target starts,
+* only point-target phases (fixation, saccade, head-motion),
+* only after the eyes have had time to land: ``settle_ms`` after the target appears,
 * never inside trials interrupted by a pause, during a pause, or while the operator marked
   the participant as not looking.
 
-Attention-probe failures are reported in ``attention_ok`` but do not invalidate a label;
-consumers decide (the recommended training filter is ``label_valid & attention_ok != False``).
-Blinks and face-tracking failures are added later by ``pogbench annotate``.
+Blinks and face-tracking failures are added later by ``pogbench annotate`` (its
+``label_valid_face`` column is the recommended training filter).
 """
 
 from __future__ import annotations
@@ -81,7 +79,6 @@ def frame_labels(session: Session, display_latency_ms: float = 0.0) -> pd.DataFr
     idx = np.searchsorted(ts, tf, side="right") - 1
     has = idx >= 0
     ci = np.clip(idx, 0, len(st) - 1)
-    ni = np.clip(ci + 1, 0, len(st) - 1)
     sb, stt, sg = _f(st["block"]), _f(st["trial"]), _f(st["segment"])
     svis = np.nan_to_num(_f(st["visible"])) == 1
     sphase = st["phase"].fillna("").to_numpy(object)
@@ -94,17 +91,8 @@ def frame_labels(session: Session, display_latency_ms: float = 0.0) -> pd.DataFr
     phase = np.where(has, sphase[ci], "none")
     info = np.where(has, sinfo[ci], "")
 
-    same = (
-        has & (ni != ci) & visible & (phase == "pursuit") & svis[ni]
-        & (sb[ci] == sb[ni]) & (stt[ci] == stt[ni]) & (sg[ci] == sg[ni])
-    )
-    dt = ts[ni] - ts[ci]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        w = np.where(same & (dt > 0), np.clip((tf - ts[ci]) / dt, 0.0, 1.0), 0.0)
     for c in ("x_norm", "y_norm", "x_px", "y_px"):
-        col = _f(st[c])
-        val = np.where(same, col[ci] + w * (col[ni] - col[ci]), col[ci])
-        out[f"target_{c}"] = np.where(visible, val, np.nan)
+        out[f"target_{c}"] = np.where(visible, _f(st[c])[ci], np.nan)
 
     out["block"] = pd.Series(B).astype("Int64")
     out["trial"] = pd.Series(T).astype("Int64")
@@ -131,31 +119,23 @@ def frame_labels(session: Session, display_latency_ms: float = 0.0) -> pd.DataFr
         trials = blocks[int(b)]["trials"]
         return float(trials[0].get("settle_ms", defaults["settle_ms"])) if trials else defaults["settle_ms"]
 
-    pursuit_settle = float(defaults.get("pursuit_settle_ms", 400))
-    settle = np.array([pursuit_settle if p == "pursuit" else block_settle(b) for p, b in zip(phase, B, strict=True)])
+    settle = np.array([block_settle(b) for b in B])
 
-    # -- interruptions, probes ----------------------------------------------------------
+    # -- interruptions ------------------------------------------------------------------
     data = ev["data"].map(lambda s: json.loads(s) if s else {}) if len(ev) else pd.Series(dtype=object)
     eb, et = _f(ev["block"]) if len(ev) else np.array([]), _f(ev["trial"]) if len(ev) else np.array([])
     names = ev["event"].to_numpy(object) if len(ev) else np.array([], dtype=object)
-    aborted, probe_ok = set(), {}
+    aborted = set()
     for b, t, d, e in zip(eb, et, data, names, strict=True):
         k = _key(b, t)
-        if k is None:
-            continue
-        if e == "trial_end" and d.get("aborted"):
+        if k is not None and e == "trial_end" and d.get("aborted"):
             aborted.add(k)
-        elif e == "probe_response":
-            probe_ok[k] = bool(d.get("correct"))
-        elif e == "probe_missed":
-            probe_ok.setdefault(k, False)
     trial_keys = [_key(b, t) for b, t in zip(B, T, strict=True)]
     trial_aborted = np.array([k in aborted if k else False for k in trial_keys])
     t_end = float(max(tf.max(), ev["t_ms"].max() if len(ev) else 0.0)) + 1.0
     paused = _in_intervals(tf, _intervals(ev, "pause", {"resume", "session_end"}, t_end))
     marked = _in_intervals(tf, _intervals(ev, "operator_mark_on", {"operator_mark_off", "session_end"}, t_end))
 
-    out["attention_ok"] = pd.array([probe_ok.get(k) if k else None for k in trial_keys], dtype="boolean")
     out["trial_aborted"] = trial_aborted
     out["paused"] = paused
     out["operator_flag"] = marked

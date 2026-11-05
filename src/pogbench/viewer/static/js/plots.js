@@ -4,13 +4,13 @@ export const PHASE_COLORS = {
   fixation: '#4c8dff',
   saccade_center: '#7aa7e8',
   saccade_target: '#f78166',
-  pursuit: '#3fb950',
   head_motion: '#bc8cff',
   look_away: '#db61a2',
   aoi: '#e3b341',
   flash: '#ffffff',
   blank: '#30363d',
   instructions: '#484f58',
+  head_check: '#6e7681',
   break: '#2d333b',
   pause: '#f85149',
   none: '#161b22',
@@ -19,12 +19,11 @@ export const PHASE_COLORS = {
 const EVENT_MARKS = {
   block_start: { color: '#8b95a5', h: 1.0 },
   sync_flash_on: { color: '#ffffff', h: 0.8 },
-  probe_on: { color: '#e3b341', h: 0.5 },
-  probe_missed: { color: '#f85149', h: 0.8 },
   pause: { color: '#f85149', h: 1.0 },
   requeue: { color: '#f0883e', h: 0.7 },
   cue_on: { color: '#db61a2', h: 0.6 },
   operator_mark_on: { color: '#f85149', h: 0.6 },
+  head_check: { color: '#d29922', h: 0.4 },
 };
 
 /** Last index i with arr[i] <= t (0 if t is before the first element). */
@@ -180,7 +179,7 @@ export function legendHtml() {
   const phases = Object.entries(PHASE_COLORS).filter(([k]) => k !== 'none');
   const p = phases.map(([k, c]) => `<span><i style="background:${c}"></i>${k.replace('_', ' ')}</span>`).join('');
   return `${p}<span><i style="background:#3fb950"></i>valid label</span><span><i style="background:#4c8dff"></i>face found</span>`
-    + '<span><i style="background:#f85149"></i>blink / pause</span><span><i style="background:#e3b341"></i>probe</span>';
+    + '<span><i style="background:#f85149"></i>blink / pause</span>';
 }
 
 /**

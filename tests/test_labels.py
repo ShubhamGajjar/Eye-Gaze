@@ -28,19 +28,16 @@ def test_no_target_labels_during_cards_or_flashes(sim_root):
     assert lab.loc[lab.phase == "instructions", "target_x_px"].isna().all()
 
 
-def test_pursuit_labels_are_interpolated(sim_root):
-    lab = frame_labels(load_session(sim_root))
-    p = lab[(lab.phase == "pursuit") & lab.label_valid]
-    assert len(p) > 10
-    # successive frames move along the path: positions change smoothly, never jump > 1/10 screen
-    dx = np.abs(np.diff(p["target_x_norm"].to_numpy()))
-    assert dx.max() < 0.1 and dx.mean() > 0
-
-
-def test_attention_probe_outcomes(sim_root):
-    lab = frame_labels(load_session(sim_root))
-    probed = lab[lab.block_type == "fixation"]
-    assert probed["attention_ok"].dropna().all()
+def test_labels_are_the_scheduled_static_dot(sim_root):
+    s = load_session(sim_root)
+    lab = frame_labels(s)
+    v = lab[lab.label_valid]
+    blocks = {b["index"]: b for b in s.schedule["blocks"]}
+    for (b, t, g), grp in v.groupby(["block", "trial", "segment"]):
+        seg = blocks[b]["trials"][t]["segments"][g]
+        assert seg["kind"] == "hold"
+        assert np.allclose(grp["target_x_norm"], seg["x"]) and np.allclose(grp["target_y_norm"], seg["y"])
+    assert "attention_ok" not in lab.columns
 
 
 def test_pause_invalidates_frames(sim_root):

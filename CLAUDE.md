@@ -25,11 +25,11 @@ uv run pytest                         # all tests (~10 s); MediaPipe tests need 
 uv run ruff check src tests           # lint (ruff format is not enforced)
 uv run pogbench doctor                # platform / accelerator / browser / disk check
 uv run pogbench fetch-assets          # cache pinned MediaPipe JS+WASM+model into data/_cache
-uv run pogbench collect               # recorder at http://localhost:8765 (--no-open, --port, --data-dir)
+uv run pogbench collect               # the app: home page at http://localhost:8765 → Record / View (--no-open, --port, --data-dir)
 uv run pogbench protocols [NAME]      # list protocols / show a compiled schedule
 uv run pogbench validate data/raw     # contract checks; exit 1 on errors
 uv run pogbench annotate data/raw     # → data/derived/<session>/labels.parquet, crops, ...
-uv run pogbench view [FOLDERS]        # session viewer at http://localhost:8766 (also /viewer in the recorder)
+uv run pogbench view [FOLDERS]        # optional read-only viewer at :8766 for other folders (same viewer as View in collect)
 uv run pogbench export kaggle data/raw --out DIR --owner U --slug S   # local folder only
 uv run pogbench simulate DIR --participants 3                          # contract-valid fake sessions
 uv run pogbench make-example          # regenerate examples/session_example (committed)
@@ -38,17 +38,21 @@ uv run pogbench recover data/raw/<id> # finalize a session left open by a crash
 
 Browser end-to-end check (real recorder, fake camera): either `uv sync --group e2e` then
 `uv run pytest -m browser`, or run `pogbench collect --no-open --port 8799 --data-dir <tmp>`
-and open `http://127.0.0.1:8799/?auto=1&protocol=quick_check` in headless Chrome with
+and open `http://127.0.0.1:8799/record?auto=1&protocol=quick_check` in headless Chrome with
 `--use-fake-device-for-media-stream=fps=30 --use-fake-ui-for-media-stream`; the session must
-validate. `?auto=1` skips the face check and answers probes; `?dev=1` shows escape hatches.
+validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` shows escape hatches.
 
 ## Layout (details in README.md)
 
+- One app (`pogbench collect`): `/` home page (Record / View, recordings table), `/record`
+  recorder, `/viewer/` session viewer. Keep it one server; `pogbench view` is only a
+  read-only copy of the viewer for other folders.
 - `src/pogbench/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
   `writer.py` (session folder writer, `finalize_session`), `protocol.py` (YAML → seeded
   schedule), `protocols/*.yaml` (built-ins), `devices.py`, `assets.py` (pinned MediaPipe
   version), `simulate.py`, `static/` (vanilla JS ES modules, **no build step**:
-  `main.js` flow, `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
+  `home.html` + `home.js` home page, `record.html` + `main.js` recorder flow, `head.js`
+  head-position guard (reference after the first card, re-check after each card/pause), `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
   `audio.js`, `api.js`, `encoder.worker.js`).
 - `src/pogbench/contracts/` — pydantic `SessionMeta` etc. and CSV column lists. **Source of
   truth** for the data contract (`docs/data_contract.md` explains it).
@@ -75,8 +79,17 @@ validate. `?auto=1` skips the face check and answers probes; `?dev=1` shows esca
 - Stored frames are **never mirrored** (only previews are).
 - Head-pose signs (yaw + = participant's left, pitch + = up, roll + = clockwise in the raw
   image) are identical in `face.js` and `geometry/angles.py` — change both or neither.
-- Labels are valid only in settled windows; consumers filter with
-  `label_valid_face & (attention_ok != False)` and split **by participant** (`data/splits.py`).
+- **Stimuli are static dots only**: no moving/pursuit target, and participants never press
+  keys (the L/R letter probe was removed on purpose on 2026-11-04, contract 1.1). Only the
+  operator uses keys (`Space`, `Esc`, `N`). Cover screen edges with dot grids, not motion.
+- **Built-in sessions are short and run in one go** (adult ~1 min, child ~30 s, quick_check
+  ~30 s; easy → hard, no breaks, only the first card waits for Space; later cards stay up
+  for their reading time; no left/right look-away arrows — removed on request). After each
+  card, pause and head-motion block the head must be back at the position captured after
+  the first card (`head.js`). `tests/test_protocol.py` pins the lengths — change both
+  together.
+- Labels are valid only in settled windows; consumers filter with `label_valid_face` and
+  split **by participant** (`data/splits.py`).
 - Contract changes: adding columns/events is fine; renaming/removing bumps `SCHEMA_VERSION`
   and updates validator, docs and tests together.
 

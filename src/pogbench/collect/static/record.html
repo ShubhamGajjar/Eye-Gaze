@@ -8,7 +8,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Gaze Recorder <span id="version" class="muted"></span></div>
+    <div class="brand"><a class="home-link" href="/">Eye-Gaze</a> <span class="muted">/</span> Recorder <span id="version" class="muted"></span></div>
     <ol class="steps" id="steps">
       <li data-step="setup">Participant</li>
       <li data-step="display">Screen</li>
@@ -258,6 +258,8 @@
       <div id="done-summary"></div>
       <div class="actions">
         <button id="done-again" class="primary">Record another session</button>
+        <a id="done-view" class="button" href="/viewer/">Open in viewer</a>
+        <a class="button" href="/">Home</a>
       </div>
     </section>
   </main>

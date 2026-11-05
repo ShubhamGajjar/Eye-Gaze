@@ -12,23 +12,15 @@ export function shrinkFactor(elapsedMs, shrinkMs) {
   return 1 + 2 * (1 - easeOutCubic(Math.max(0, elapsedMs) / shrinkMs));
 }
 
-export function drawDot(ctx, x, y, r, probe) {
+export function drawDot(ctx, x, y, r) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
   ctx.fillStyle = '#f4f4f4';
   ctx.fill();
-  if (probe) {
-    ctx.fillStyle = '#111';
-    ctx.font = `700 ${Math.round(r * 1.3)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(probe, x, y + r * 0.06);
-  } else {
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(1.5, r * 0.22), 0, TAU);
-    ctx.fillStyle = '#e5484d';
-    ctx.fill();
-  }
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(1.5, r * 0.22), 0, TAU);
+  ctx.fillStyle = '#e5484d';
+  ctx.fill();
 }
 
 function starPath(ctx, x, y, rOuter, rInner, rotation, points = 5) {
@@ -67,9 +59,9 @@ export function drawStar(ctx, x, y, r, tMs) {
   ctx.fill();
 }
 
-export function drawTarget(ctx, x, y, r, { profile, probe, tMs }) {
+export function drawTarget(ctx, x, y, r, { profile, tMs }) {
   if (profile === 'child') drawStar(ctx, x, y, r, tMs);
-  else drawDot(ctx, x, y, r, probe);
+  else drawDot(ctx, x, y, r);
 }
 
 export function drawShape(ctx, shape, cx, cy, w, h, color) {

@@ -35,6 +35,8 @@ input[type="checkbox"] { padding: 0; accent-color: var(--accent); }
 
 .bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-size: 1rem; }
+.home-link { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
+.home-link:hover { color: var(--ink); }
 .pick { display: flex; gap: 0.5rem; align-items: center; color: var(--muted); }
 .pick select { min-width: 22rem; max-width: 40vw; }
 .chips { display: flex; gap: 0.4rem; flex-wrap: wrap; flex: 1; }

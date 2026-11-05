@@ -140,12 +140,14 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
             except (OSError, ValueError):
                 continue
             vpath = folder / "validation.json"
-            valid = json.loads(vpath.read_text())["ok"] if vpath.is_file() else None
+            report = json.loads(vpath.read_text()) if vpath.is_file() else None
             rows.append({
                 "session_id": sid, "participant": meta["participant"]["participant_id"],
                 "protocol": meta["protocol"]["name"], "status": meta["status"],
                 "frames": meta["stats"]["n_frames"], "duration_s": round(meta["stats"]["duration_ms"] / 1000, 1),
-                "created_at": meta["created_at"], "valid": valid,
+                "created_at": meta["created_at"],
+                "valid": report["ok"] if report else None,
+                "warnings": len(report.get("warnings", [])) if report else None,
                 "annotated": (_derived(paths, folder, sid) / "annotate.json").is_file(),
                 "folder": str(folder),
             })

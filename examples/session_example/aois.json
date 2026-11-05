@@ -1,3 +1,32 @@
 {
-  "trials": []
+  "trials": [
+    {
+      "block": 4,
+      "trial": 0,
+      "t_ms": 18800.0,
+      "condition": "learning",
+      "aois": [
+        {
+          "id": "star",
+          "shape": "star",
+          "color": "#f5c542",
+          "word": "star",
+          "x_norm": 0.25,
+          "y_norm": 0.5,
+          "w_norm": 0.1819,
+          "h_norm": 0.28
+        },
+        {
+          "id": "gem",
+          "shape": "diamond",
+          "color": "#8e4ec6",
+          "word": "gem",
+          "x_norm": 0.75,
+          "y_norm": 0.5,
+          "w_norm": 0.1819,
+          "h_norm": 0.28
+        }
+      ]
+    }
+  ]
 }

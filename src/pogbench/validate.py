@@ -2,7 +2,7 @@
 
 Run it after every recording (the recorder does this automatically when a session ends).
 Errors mean the folder breaks the contract and must not enter the dataset; warnings mean
-the data is usable but something deserves a look (low fps, many blinks, failed probes).
+the data is usable but something deserves a look (low fps, dropped frames, lost face).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from pogbench.collect.protocol import schedule_sha256
 from pogbench.collect.writer import frame_stats
 from pogbench.contracts import SessionMeta
-from pogbench.contracts.tables import EVENT_TYPES, TABLES
+from pogbench.contracts.tables import EVENT_TYPES, LEGACY_EVENT_TYPES, TABLES
 from pogbench.manifest import write_json_atomic
 
 REQUIRED_FILES = ["meta.json", "schedule.json", "frames.csv", "events.csv", "stimulus.csv"]
@@ -177,7 +177,7 @@ def validate_session(root: Path, write: bool = False) -> Report:
     ev_t = pd.to_numeric(events["t_ms"], errors="coerce").to_numpy()
     if len(events) and (np.diff(ev_t) < -1.0).any():
         report.errors.append("events.csv timestamps go backwards")
-    unknown = sorted(set(events["event"]) - EVENT_TYPES)
+    unknown = sorted(set(events["event"]) - EVENT_TYPES - LEGACY_EVENT_TYPES)
     if unknown:
         report.warnings.append(f"unknown event types {unknown}")
     present = set(events["event"])
@@ -238,14 +238,6 @@ def validate_session(root: Path, write: bool = False) -> Report:
         if face_ok < 0.7:
             report.warnings.append(f"face tracking was OK in only {face_ok:.0%} of live checks")
 
-    probes = int((events["event"] == "probe_on").sum())
-    if probes:
-        resp = events[events["event"] == "probe_response"]["data"].fillna("{}").map(json.loads)
-        correct = sum(bool(d.get("correct")) for d in resp)
-        stats["probe_accuracy"] = round(correct / probes, 3)
-        if correct / probes < 0.8:
-            report.warnings.append(f"only {correct}/{probes} attention probes answered correctly")
-
     size = sum(p.stat().st_size for p in (root / "frames").glob("*.jpg"))
     report.stats = {
         "participant": meta.participant.participant_id,
@@ -257,8 +249,7 @@ def validate_session(root: Path, write: bool = False) -> Report:
         "resolution": f"{meta.camera.width}x{meta.camera.height}",
         "timestamp_source": meta.capture.timestamp_source,
         "size_mb": round(size / 1e6, 1),
-        **{k: v for k, v in stats.items() if k in ("stimulus_refresh_hz", "live_face_ok",
-                                                  "probe_accuracy")},
+        **{k: v for k, v in stats.items() if k in ("stimulus_refresh_hz", "live_face_ok")},
     }
     if write:
         write_json_atomic(root / "validation.json", report.to_dict())

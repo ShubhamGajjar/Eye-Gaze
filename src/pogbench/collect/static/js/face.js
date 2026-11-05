@@ -197,6 +197,39 @@ export function measureLighting(video, bbox) {
   return { luminance: sum / n, clipped: clipped / n, crushed: crushed / n, sideRatio: ratio };
 }
 
+// People blink every few seconds and trackers wobble for a frame: neither should restart the
+// face check. A blink pauses the "hold steady" timer; other problems must last a moment
+// before it resets; once ready, the check stays ready through brief problems.
+export const BLINK_GRACE_MS = 700;
+export const BAD_GRACE_MS = 300;
+export const READY_HOLD_MS = 1000;
+
+/**
+ * Advance the face-check timer by `dt` ms given this frame's checks. Mutates `g`
+ * ({stableMs, blinkMs, badMs, ready}) and returns {ok, blinking, brief, failing}.
+ */
+export function gateStep(g, checks, dt, stableTarget) {
+  const failing = checks.filter((c) => c.required && !c.ok);
+  const ok = !failing.length;
+  const blinking = !ok && failing.every((c) => c.id === 'eyes');
+  if (ok) {
+    g.stableMs += dt;
+    g.blinkMs = 0;
+    g.badMs = 0;
+  } else if (blinking) {
+    g.blinkMs += dt; // hold the timer through a blink
+    if (g.blinkMs > BLINK_GRACE_MS) g.stableMs = 0;
+  } else {
+    g.badMs += dt;
+    g.blinkMs = 0;
+    if (g.badMs > BAD_GRACE_MS) g.stableMs = 0;
+  }
+  if (g.stableMs >= stableTarget) g.ready = true;
+  else if (g.ready && (g.badMs > READY_HOLD_MS || g.blinkMs > READY_HOLD_MS)) g.ready = false;
+  const brief = (blinking && g.blinkMs <= BLINK_GRACE_MS) || (!ok && !blinking && g.badMs <= BAD_GRACE_MS);
+  return { ok, blinking, brief, failing };
+}
+
 /** Evaluate the gate's checks. Returns [{id, label, ok, required, value, hint}]. */
 export function evaluate(m, light, th, profile) {
   const child = profile === 'child';

@@ -38,7 +38,7 @@ def doctor(data_dir: DataDir = None) -> None:
         typer.echo(f"  {pkg:<22}{ver}")
     paths.ensure()
     free = shutil.disk_usage(paths.data).free / 1e9
-    typer.echo(f"Data folder {paths.data}  ({free:.0f} GB free; a 7-minute 1080p session is ~2–3 GB)")
+    typer.echo(f"Data folder {paths.data}  ({free:.0f} GB free; a 1-minute 1080p session is ~0.4–0.7 GB)")
     missing = missing_assets(paths.cache)
     typer.echo("MediaPipe   " + ("cached" if not missing else f"{len(missing)} files not cached — run `pogbench fetch-assets`"))
 
@@ -50,7 +50,7 @@ def collect(
     open_browser: bool = typer.Option(True, "--open/--no-open"),
     data_dir: DataDir = None,
 ) -> None:
-    """Start the recorder web app."""
+    """Start the app: home page with Record (recorder) and View (session viewer)."""
     from pogbench.collect.server import serve
 
     serve(get_paths(data_dir), host=host, port=port, open_browser=open_browser)
@@ -64,7 +64,10 @@ def view(
     open_browser: bool = typer.Option(True, "--open/--no-open"),
     data_dir: DataDir = None,
 ) -> None:
-    """Open the session viewer: play recordings frame by frame with labels and metrics."""
+    """Read-only viewer on its own (no recording), e.g. for other folders or teammates.
+
+    The same viewer is already inside `pogbench collect` (View on the home page).
+    """
     from pogbench.viewer.api import serve_viewer
 
     paths = get_paths(data_dir).ensure()

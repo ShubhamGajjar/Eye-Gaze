@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
 
@@ -181,10 +181,16 @@ class SessionStats(_Model):
     effective_fps: float = 0.0
     median_frame_interval_ms: float | None = None
     dropped_frames_est: int = 0
-    probes_total: int = 0
-    probes_correct: int = 0
     requeued_trials: int = 0
     pauses: int = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy(cls, data: Any) -> Any:
+        # Schema 1.0 counted L/R attention probes; the probe was removed in 1.1.
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in ("probes_total", "probes_correct")}
+        return data
 
 
 class AppInfo(_Model):
