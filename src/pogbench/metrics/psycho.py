@@ -13,10 +13,11 @@ Outcomes: ``ok`` (a value), ``no_response``, ``uncertain`` (with the possible ra
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from pogbench.events import (
@@ -29,6 +30,8 @@ from pogbench.events import (
     state_at,
     time_in,
     trial_timeline,
+    unknown_outside,
+    within,
 )
 from pogbench.metrics import METRICS
 from pogbench.metrics.settings import MeasureSettings
@@ -50,12 +53,14 @@ class Measure:
 @dataclass(frozen=True)
 class TrialContext:
     trial: Trial
-    window: list[Span]  # [anchor + window start, anchor + window end)
-    search: list[Span]  # [anchor, anchor + window end): where latency looks for the first look
+    window: list[Span]  # [anchor + window start, anchor + window end), cut at the trial end
+    search: list[Span]  # [anchor, window end): where latency looks for the first look
     anchor_ms: float
     settings: MeasureSettings
     reference_type: str | None  # None for predictions
-    coverage: float
+    coverage: float  # observed share of the (scored) window
+    search_coverage: float = 1.0  # observed share of the (scored) latency search
+    window_end_ms: float = float("inf")
 
     @property
     def intended_only(self) -> bool:
@@ -80,13 +85,17 @@ def _all(outputs: Iterable[tuple[str, str]], outcome: str, reason: str) -> list[
 
 
 def _ineligible(ctx: TrialContext, metric: str) -> str | None:
-    """Reason the trial fails the coverage rule for ``metric`` (None = eligible)."""
-    if ctx.intended_only:
-        return None
+    """Reason the trial fails the coverage rule for ``metric`` (None = eligible). Latency is
+    judged on its own search span. For displayed targets the rule applies to the instructed
+    span: the time the log names the object while the face is visible."""
     threshold = ctx.settings.for_metric(metric).min_coverage
-    if ctx.coverage < threshold:
-        return f"coverage {ctx.coverage:.2f} < {threshold:g} (demonstration threshold)"
-    return None
+    cov = ctx.search_coverage if metric == "latency_ms" else ctx.coverage
+    if cov >= threshold:
+        return None
+    if ctx.intended_only:
+        return (f"the instruction covers only {cov:.2f} of the window (no instructed object, no face or a "
+                f"blink for the rest) < {threshold:g} (demonstration threshold)")
+    return f"coverage {cov:.2f} < {threshold:g} (demonstration threshold)"
 
 
 @behavioural_metric("coverage", [("coverage", "fraction")])
@@ -193,6 +202,16 @@ def latency(ctx: TrialContext) -> list[Measure]:
     return [Measure("latency_ms", None, unit, UNCERTAIN, why, detail)]
 
 
+def window_bounds(trial: Trial, window_ms: Sequence[float]) -> tuple[float, float]:
+    """``[anchor + w0, anchor + w1)``, cut at the trial end: after it the trial is over, so that
+    time is neither looking nor missing data."""
+    assert trial.anchor_ms is not None
+    a, b = trial.anchor_ms + float(window_ms[0]), trial.anchor_ms + float(window_ms[1])
+    if np.isfinite(trial.t_end_ms):
+        b = min(b, trial.t_end_ms)
+    return a, b
+
+
 def measure_trial(
     trace: pd.DataFrame,
     trial: Trial,
@@ -201,8 +220,15 @@ def measure_trial(
     width_css: float,
     height_css: float,
     nominal_period_ms: float | None = None,
+    scored: Sequence[tuple[float, float]] | None = None,
 ) -> list[Measure]:
-    """Every registered behavioural metric for one trace in one trial."""
+    """Every registered behavioural metric for one trace in one trial.
+
+    ``scored`` is, for a prediction, the time its reference can speak to (``events.known_time``
+    of the reference). Totals and coverage then use only that time, so both sides of a
+    comparison describe the same stretch; for latency the rest counts as unknown. Windows and
+    sample gaps can differ per metric (``per_metric``).
+    """
     outputs = metric_outputs()
     missing = trial.missing()
     if missing:
@@ -210,14 +236,41 @@ def measure_trial(
     if trial.aborted:
         return _all(outputs, EXCLUDED, "trial was interrupted by a pause")
     assert trial.anchor_ms is not None
-    spans = trial_timeline(trace, trial, width_css, height_css, settings.max_sample_gap_ms, nominal_period_ms)
-    w0, w1 = settings.window_ms
-    a, b = trial.anchor_ms + w0, trial.anchor_ms + w1
+    out: list[Measure] = []
+    contexts: dict[tuple[Any, ...], TrialContext | str] = {}
+    for name in METRICS.names():
+        s = settings.for_metric(name)
+        key = (tuple(s.window_ms), s.max_sample_gap_ms)
+        if key not in contexts:
+            contexts[key] = _context(trace, trial, settings, s, reference_type, width_css, height_css,
+                                     nominal_period_ms, scored)
+        ctx = contexts[key]
+        fn = METRICS.get(name)
+        out.extend(_all(fn.outputs, UNAVAILABLE, ctx) if isinstance(ctx, str) else fn(ctx))
+    return out
+
+
+def _context(trace: pd.DataFrame, trial: Trial, settings: MeasureSettings, s: MeasureSettings,
+             reference_type: str | None, width_css: float, height_css: float,
+             nominal_period_ms: float | None, scored: Sequence[tuple[float, float]] | None) -> TrialContext | str:
+    """The trial context for one (window, sample gap) setting, or the reason there is none."""
+    assert trial.anchor_ms is not None
+    spans = trial_timeline(trace, trial, width_css, height_css, s.max_sample_gap_ms, nominal_period_ms)
+    a, b = window_bounds(trial, s.window_ms)
+    if b <= a:
+        return (f"the analysis window would start {a - trial.t_end_ms:.0f} ms after the trial ended "
+                f"(the {trial.anchor_event!r} anchor came too late)")
     window = clip(spans, a, b)
     search = clip(spans, trial.anchor_ms, b)
-    cov = 1.0 - time_in(window, UNKNOWN_STATES) / (b - a)
-    ctx = TrialContext(trial, window, search, trial.anchor_ms, settings, reference_type, cov)
-    out: list[Measure] = []
-    for name in METRICS.names():
-        out.extend(METRICS.get(name)(ctx))
-    return out
+    search_scored = search
+    if scored is not None:
+        window = within(window, scored)
+        search_scored = within(search, scored)
+        search = unknown_outside(search, scored)
+    length = sum(sp.duration for sp in window)
+    if length <= 0:
+        return "the reference describes no part of this trial's window"
+    cov = 1.0 - time_in(window, UNKNOWN_STATES) / length
+    slen = sum(sp.duration for sp in search_scored)
+    scov = 1.0 - time_in(search_scored, UNKNOWN_STATES) / slen if slen > 0 else 0.0
+    return TrialContext(trial, window, search, trial.anchor_ms, settings, reference_type, cov, scov, b)

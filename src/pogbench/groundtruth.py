@@ -54,13 +54,25 @@ def from_annotations(
     participant_id: str,
     coder: str | None = None,
 ) -> tuple[pd.DataFrame, TraceInfo]:
-    """Hand coding sampled at the camera frame times. One coder per reference trace."""
-    coders = sorted(annotations["coder_id"].dropna().unique())
+    """Hand coding sampled at the camera frame times. One coder per reference trace.
+
+    A file whose ``coder_id`` is blank everywhere is one unnamed coder; a file that names some
+    coders and leaves other rows blank is refused (those rows could belong to anyone)."""
+    ids = annotations["coder_id"].astype("string").str.strip()
+    blank = (ids.isna() | (ids == "")).to_numpy(bool)
+    if blank.all():
+        ids = pd.Series("unnamed", index=annotations.index, dtype="string")
+    elif blank.any():
+        raise ValueError(f"{int(blank.sum())} annotation row(s) have no coder_id while others do; "
+                         "give every row its coder")
+    coders = sorted(set(ids))
     if coder is None:
         if len(coders) > 1:
             raise ValueError(f"annotations have several coders {coders}; pick one (never pooled)")
-        coder = coders[0] if coders else "unknown"
-    rows = annotations[annotations["coder_id"] == coder].sort_values("t_start_ms")
+        coder = coders[0] if coders else "unnamed"
+    elif coder not in coders:
+        raise ValueError(f"no annotations by coder {coder!r} (coders in the file: {coders})")
+    rows = annotations[(ids == coder).to_numpy(bool)].sort_values("t_start_ms")
     starts, ends = rows["t_start_ms"].to_numpy(np.float64), rows["t_end_ms"].to_numpy(np.float64)
     if len(starts) > 1 and (starts[1:] < ends[:-1]).any():
         raise ValueError(f"coder {coder!r} has overlapping intervals")

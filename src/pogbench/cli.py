@@ -310,12 +310,16 @@ def train(
     from pogbench.models.base import SessionInputs
     from pogbench.models.train import save_artifact, train_landmark_ridge
     from pogbench.runner import load_experiment
-    from pogbench.validate import find_sessions
+    from pogbench.validate import find_sessions, validate_session
 
     paths = get_paths(data_dir)
     exp = load_experiment(experiment, paths.repo)
     inputs = []
     for root in find_sessions(exp.sessions):
+        report = validate_session(root, write=False)
+        if not report.ok:  # the same rule as `evaluate`: a malformed session never enters a model
+            typer.echo(f"skipped   {root.name}: {'; '.join(report.errors)}")
+            continue
         s = load_session(root)
         inputs.append(SessionInputs(session=s, derived=load_derived(paths.derived, s.session_id)))
     people = [p.strip() for p in participants.split(",") if p.strip()]

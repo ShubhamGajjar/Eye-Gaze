@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 
 from pogbench.analysis.agreement import bland_altman, cohen_kappa, icc, lin_ccc, pearson, spearman
@@ -38,3 +39,12 @@ def test_bootstrap_is_deterministic():
     assert bootstrap_ci(v, 500, seed=1) == bootstrap_ci(v, 500, seed=1)
     lo, hi = bootstrap_ci(v, 500, seed=1)
     assert lo < 3.0 < hi
+
+
+def test_slices_count_each_person_once():
+    from pogbench.analysis.slices import slice_summary
+
+    df = pd.DataFrame({"participant": ["P1", "P1", "P1", "P2"], "session": ["a", "b", "c", "d"],
+                       "lighting": "dim", "error": [1.0, 1.0, 1.0, 3.0]})
+    (row,) = slice_summary(df, "lighting", "error", min_participants=1).to_dict("records")
+    assert row["mean"] == 2.0 and row["participants"] == 2 and row["sessions"] == 4

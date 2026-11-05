@@ -22,7 +22,7 @@ command, layout, or convention changes, update this file in the same change.
 
 ```bash
 uv sync                               # env (Python 3.12, .python-version); add --extra train for torch
-uv run pytest                         # all tests (~10 s); MediaPipe tests need fetch-assets first
+uv run pytest                         # all tests (~1 min); MediaPipe tests need fetch-assets first
 uv run ruff check src tests           # lint (ruff format is not enforced)
 uv run pogbench doctor                # platform / accelerator / browser / disk check
 uv run pogbench fetch-assets          # cache pinned MediaPipe JS+WASM+model into data/_cache
@@ -106,6 +106,9 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
   `unavailable`; failing an eligibility rule is `excluded`; otherwise `ok` / `no_response` /
   `uncertain` / `undefined` — always with a reason. Thresholds are demonstration choices in
   `configs/metrics/*.yaml`. Displayed targets only support "agreement with intended looking".
+  A model is never scored on anyone in its `trained_on`; a personal calibration is
+  `calibrated_on`. Behavioural windows are cut at the trial end, and a prediction is measured
+  only where its reference is known.
 - Contract changes: adding columns/events is fine; renaming/removing bumps `SCHEMA_VERSION`
   and updates validator, docs and tests together.
 

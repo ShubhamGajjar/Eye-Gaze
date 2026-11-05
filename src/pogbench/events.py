@@ -221,6 +221,52 @@ def clip(spans: Iterable[Span], a: float, b: float) -> list[Span]:
     return out
 
 
+def known_time(spans: Iterable[Span]) -> list[tuple[float, float]]:
+    """Merged ``(start, end)`` intervals where the state is known (not blink, track_fail, no_data)."""
+    out: list[tuple[float, float]] = []
+    for s in spans:
+        if s.state in UNKNOWN_STATES or s.end <= s.start:
+            continue
+        if out and s.start <= out[-1][1] + 1e-9:
+            out[-1] = (out[-1][0], max(out[-1][1], s.end))
+        else:
+            out.append((s.start, s.end))
+    return out
+
+
+def within(spans: Iterable[Span], intervals: Sequence[tuple[float, float]]) -> list[Span]:
+    """The parts of ``spans`` inside ``intervals`` (sorted, disjoint); everything else is dropped.
+    For totals (dwell, coverage) only: dropped gaps vanish, so runs can look continuous."""
+    out: list[Span] = []
+    for s in spans:
+        for lo, hi in intervals:
+            if hi <= s.start:
+                continue
+            if lo >= s.end:
+                break
+            _append(out, Span(max(s.start, lo), min(s.end, hi), s.state))
+    return out
+
+
+def unknown_outside(spans: Iterable[Span], intervals: Sequence[tuple[float, float]]) -> list[Span]:
+    """``spans`` with every part outside ``intervals`` (sorted, disjoint) turned into ``no_data``."""
+    out: list[Span] = []
+    for s in spans:
+        cursor = s.start
+        for lo, hi in intervals:
+            if hi <= cursor:
+                continue
+            if lo >= s.end:
+                break
+            if lo > cursor:
+                _append(out, Span(cursor, lo, NO_DATA))
+            _append(out, Span(max(cursor, lo), min(s.end, hi), s.state))
+            cursor = min(s.end, hi)
+        if cursor < s.end:
+            _append(out, Span(cursor, s.end, NO_DATA))
+    return out
+
+
 def time_in(spans: Iterable[Span], states: Iterable[str]) -> float:
     wanted = set(states)
     return float(sum(s.duration for s in spans if s.state in wanted))

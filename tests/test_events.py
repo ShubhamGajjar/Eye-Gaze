@@ -12,11 +12,15 @@ from pogbench.data.sessions import load_session
 from pogbench.events import (
     AOI,
     NO_DATA,
+    Span,
     clip,
+    known_time,
     sample_states,
     time_in,
     timeline,
     trials_from_session,
+    unknown_outside,
+    within,
 )
 from pogbench.worked_example import build_example
 
@@ -85,3 +89,11 @@ def test_simulated_aoi_session_without_cue_spoken(tmp_path):
     assert {t.condition for t in trials} == {"learning", "recall"}
     assert all(t.anchor_ms is None for t in trials)
     assert all(t.anchor_ms is not None for t in trials_from_session(s, anchor_event="cue_on"))
+
+
+def test_known_time_within_and_unknown_outside():
+    spans = [Span(0, 100, "A"), Span(100, 200, NO_DATA), Span(200, 400, "B")]
+    assert known_time(spans) == [(0, 100), (200, 400)]
+    assert within(spans, [(50, 250)]) == [Span(50, 100, "A"), Span(100, 200, NO_DATA), Span(200, 250, "B")]
+    assert unknown_outside(spans, [(50, 250)]) == [
+        Span(0, 50, NO_DATA), Span(50, 100, "A"), Span(100, 200, NO_DATA), Span(200, 250, "B"), Span(250, 400, NO_DATA)]

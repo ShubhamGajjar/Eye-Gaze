@@ -110,9 +110,16 @@ def direction_measures(
     keep = ref_cls != None  # noqa: E711  (object array: None = the reference says nothing here)
     notes = []
     if labels is not None and "block_role" in labels:
-        calib = set(labels.loc[labels["block_role"].fillna("") == "calibration", "t_ms"].to_numpy(np.float64))
-        in_calib = ref["t_ms"].isin(calib).to_numpy()
-        keep &= ~in_calib
+        # the block role of the camera frame nearest each reference sample (not an exact-time
+        # join, which would score the calibration block of a reference on its own clock)
+        lab = labels.sort_values("t_ms")
+        j = nearest_index(ref["t_ms"].to_numpy(np.float64), lab["t_ms"].to_numpy(np.float64), max_pair_dt_ms)
+        role = lab["block_role"].fillna("").to_numpy(object)[np.clip(j, 0, None)] if len(lab) else np.full(len(ref), "")
+        unmatched = (j < 0) & keep
+        if unmatched.any():
+            notes.append(f"{int(unmatched.sum())} reference frames have no camera frame within "
+                         f"{max_pair_dt_ms:g} ms (block role unknown): not scored")
+        keep &= (j >= 0) & (role != "calibration")
     else:
         notes.append("no block roles available: every reference frame is scored")
     if boundary_margin > 0:

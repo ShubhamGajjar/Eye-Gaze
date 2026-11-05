@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from pogbench.contracts.trace import usable_label_mask
+from pogbench.metrics.cv import nearest_index
 from pogbench.viewer.quickgaze import FIX_PHASES
 
 KINDS = ("offset", "affine", "quadratic")
@@ -51,14 +52,20 @@ def apply_calibration(pred_xy: np.ndarray, params: dict[str, Any]) -> np.ndarray
 
 
 def calibrate(prediction: pd.DataFrame, labels: pd.DataFrame, kind: str = "affine",
-              min_frames: int = 25) -> tuple[pd.DataFrame | None, dict[str, Any]]:
+              min_frames: int = 25, max_dt_ms: float = 20.0) -> tuple[pd.DataFrame | None, dict[str, Any]]:
     """(calibrated trace, details); trace is None with a ``reason`` when it cannot be fitted."""
     usable = usable_label_mask(labels)
     role = labels.get("block_role", pd.Series("", index=labels.index)).fillna("").to_numpy(object)
     phase = labels["phase"].fillna("").to_numpy(object)
     calib = labels.loc[usable & (role == "calibration") & np.isin(phase, FIX_PHASES), ["t_ms", "target_x_px", "target_y_px"]]
-    ok = prediction[prediction["status"] == "ok"]
-    both = calib.merge(ok[["t_ms", "x_px", "y_px"]], on="t_ms", how="inner")
+    ok = prediction[prediction["status"] == "ok"].sort_values("t_ms")
+    # each calibration frame takes the nearest prediction sample within max_dt_ms (a saved
+    # trace on its own clock still calibrates; an exact-time join would find nothing)
+    calib = calib.sort_values("t_ms")
+    j = nearest_index(calib["t_ms"].to_numpy(np.float64), ok["t_ms"].to_numpy(np.float64), max_dt_ms)
+    hit = j >= 0
+    both = calib[hit].assign(x_px=ok["x_px"].to_numpy(np.float64)[j[hit]], y_px=ok["y_px"].to_numpy(np.float64)[j[hit]])
+    both = both[np.isfinite(both["x_px"]) & np.isfinite(both["y_px"])]
     points = len(both[["target_x_px", "target_y_px"]].drop_duplicates())
     need_points = {"offset": 1, "affine": 3, "quadratic": 6}[kind]
     if len(both) < min_frames or points < need_points:

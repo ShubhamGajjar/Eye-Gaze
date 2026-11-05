@@ -11,6 +11,7 @@
     "version": "hand-made"
   },
   "trained_on": [],
+  "calibrated_on": [],
   "calibration": {},
   "confidence_meaning": null,
   "nominal_period_ms": 100.0,

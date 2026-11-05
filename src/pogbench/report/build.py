@@ -233,21 +233,28 @@ def _report(exp: Any, settings: MeasureSettings, summary: dict[str, Any], meas: 
     L.append("")
 
     L += ["## Prediction variants", ""]
-    seen = set()
-    for p in summary["predictions"]:
-        if p["prediction"] in seen:
-            continue
-        seen.add(p["prediction"])
+    first: dict[str, dict[str, Any]] = {}
+    for p in summary["predictions"]:  # describe each variant from a session where it ran
+        if p["prediction"] not in first or (p["available"] and not first[p["prediction"]]["available"]):
+            first[p["prediction"]] = p
+    for name, p in first.items():
         info = p.get("info") or {}
+        spec = p.get("spec") or {}
         model = info.get("model") or {}
+        what = model.get("name") or (f"saved trace `{spec['trace']}`" if "trace" in spec else spec.get("model", "?"))
         desc = ", ".join(f"{k}={v}" for k, v in model.items() if k not in ("map", "name"))
         fit = ""
-        if model.get("mode") == "population":
+        if spec.get("artifact"):
+            fit = (f"; fixed model from `{Path(spec['artifact']).name}`, trained on "
+                   f"{', '.join(info.get('trained_on') or []) or 'unknown participants'}")
+        elif model.get("mode") == "population":
             fit = "; leave-one-participant-out: each session's map was fitted on the *other* participants"
         elif (info.get("calibration") or {}).get("fit_on"):
             fit = f"; fitted on {info['calibration']['fit_on']}"
         notes = f"; {'; '.join(info.get('notes', []))}" if info.get("notes") else ""
-        L.append(f"- `{p['prediction']}` — {model.get('name', 'saved trace')} ({desc or 'no parameters'}){fit}{notes}")
+        if not p["available"]:
+            notes = "; unavailable in every session (reasons below)"
+        L.append(f"- `{name}` — {what} ({desc or 'no parameters'}){fit}{notes}")
     for p in summary["predictions"]:
         if not p["available"]:
             L.append(f"  - unavailable for `{p['session']}`: {p['reason']}")
@@ -255,7 +262,10 @@ def _report(exp: Any, settings: MeasureSettings, summary: dict[str, Any], meas: 
 
     sp = meas[meas["family"] == "spatial"] if not meas.empty and "family" in meas else pd.DataFrame()
     if not sp.empty:
-        L += ["## Spatial accuracy (against displayed targets in settled windows)", "",
+        kinds = sorted({r.get("reference") for r in summary["sessions"] if r.get("reference")})
+        against = ("displayed targets in settled windows" if kinds == ["displayed_target"]
+                   else ", ".join(k.replace("_", " ") for k in kinds) or "the reference")
+        L += [f"## Spatial accuracy (against {against})", "",
               "Scored on usable target frames outside the calibration block. *Calibration fit* is the in-sample "
               "error on the frames a personal calibration was fitted on — it is not a test. Precision is RMS "
               "sample-to-sample during fixations. Lag > 0 means the prediction runs behind the target: *pursuit "
@@ -286,9 +296,13 @@ def _report(exp: Any, settings: MeasureSettings, summary: dict[str, Any], meas: 
                     f"({_fmt(s.get('error_px_median_median_over_sessions'))} px), data loss "
                     f"{_fmt(s.get('data_loss_median_over_sessions'))}, {s['participants']} participant(s)")
             if name.startswith("geometry_check"):
-                ok = (s.get("error_px_median_median_over_sessions") or 0) < 0.5
-                line += (" — **pass**: landmarks, rotations, gaze labels and screen mapping agree" if ok else
-                         " — **fail**: the dataset's geometry does not round-trip; check intrinsics and labels")
+                worst, loss = s.get("error_px_median_max_over_sessions"), s.get("data_loss_max_over_sessions")
+                annotated = sum(1 for r in summary["sessions"] if r.get("status") == "accepted" and r.get("annotated"))
+                ok = (worst is not None and worst < 0.5 and loss is not None and loss < 0.01
+                      and s.get("sessions", 0) >= annotated)
+                line += (" — **pass** in every session: landmarks, rotations, gaze labels and screen mapping agree"
+                         if ok else f" — **fail** (worst session {_fmt(worst)} px, data loss {_fmt(loss)}): the "
+                         "dataset's geometry does not round-trip; check intrinsics, rotations and labels")
             L.append(line)
         notes = sorted({s.get("participant_statistics", "") for s in summary["spatial"].values()} - {""})
         L += [f"- {n}" for n in notes]
@@ -325,14 +339,17 @@ def _report(exp: Any, settings: MeasureSettings, summary: dict[str, Any], meas: 
             L += _table(["metric", *sides], rows) + [""]
     if not comp.empty:
         L += ["### Comparison summary", "",
-              "Error = prediction − reference, on trials where both sides are `ok`.", ""]
+              "Error = prediction − reference, on trials where both sides are `ok`. Bias and MAE weight each "
+              "participant equally: trials are averaged within a person first.", ""]
         rows = []
         for s in summary["behavioural"]:
             outcomes = ", ".join(f"{k} {v}" for k, v in s["outcomes"].items())
-            rows.append([s["prediction"], s["metric"], s["compared"], s["trials"], _fmt(s["bias"]), _fmt(s["mae"]), outcomes])
-        L += _table(["prediction", "metric", "compared", "trials", "bias", "MAE", "outcomes"], rows) + [""]
-        stats_notes = sorted({s.get("participant_statistics", "") for s in summary["behavioural"]} - {""})
-        L += [f"- {n}" for n in stats_notes] + [""]
+            rows.append([s["prediction"], s["metric"], s["compared"], s["trials"], s.get("participants", ""),
+                         _fmt(s["bias"]), _fmt(s["mae"]), outcomes])
+        L += _table(["prediction", "metric", "compared", "trials", "participants", "bias", "MAE", "outcomes"], rows) + [""]
+        stats_notes = {s["prediction"]: s["participant_statistics"] for s in summary["behavioural"]
+                       if s.get("participant_statistics")}
+        L += [f"- `{p}`: {n}" for p, n in sorted(stats_notes.items())] + [""]
 
     if plots:
         L += ["## Plots", ""] + [f"![{p}](plots/{p})" for p in plots] + [""]
@@ -372,16 +389,22 @@ def write_run(tmp: Path, final: Path, exp: Any, settings: MeasureSettings, summa
     code_files = len(list(PACKAGE_DIR.rglob("*.py")))
     input_files = []
     for inp in inputs:
-        for name in ("meta.json", "events.csv", "aois.json", "frames.csv", "annotations.csv"):
+        for name in ("meta.json", "schedule.json", "events.csv", "stimulus.csv", "aois.json", "frames.csv",
+                     "annotations.csv"):
             p = inp.session.root / name
             if p.is_file():
                 input_files.append(p)
-        if inp.derived is not None:
-            input_files.append(inp.derived.labels_path)
+        if inp.derived is not None:  # everything a model or a data check reads from `annotate`
+            for name in ("labels.parquet", "landmarks.npy", "normalizing_rotation.npy", "annotate.json", "sync.json"):
+                if (inp.derived.root / name).is_file():
+                    input_files.append(inp.derived.root / name)
         for spec in exp.predictions + [exp.reference]:
             for key in ("trace", "file"):
                 if key in spec and (inp.session.root / spec[key]).is_file():
                     input_files.append(inp.session.root / spec[key])
+    for spec in exp.predictions:  # trained model artifacts
+        if spec.get("artifact") and Path(spec["artifact"]).is_file():
+            input_files.append(Path(spec["artifact"]))
     outputs = sorted(p for p in tmp.rglob("*") if p.is_file())
     manifest = build_manifest(
         experiment={"name": exp.name, "file": str(exp.source) if exp.source else None,

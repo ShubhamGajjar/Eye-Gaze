@@ -60,23 +60,28 @@ def compare_measures(reference: list[Measure], prediction: list[Measure]) -> lis
 
 
 def summarize(comparisons: pd.DataFrame, stats: StatisticsSettings) -> list[dict[str, Any]]:
-    """One summary per (prediction variant, metric)."""
+    """One summary per (prediction variant, metric). ``bias`` and ``mae`` weight each participant
+    equally (trials are averaged within a person first: per trial → per participant → across
+    participants); ``trial_bias`` / ``trial_mae`` pool every compared trial instead."""
     out = []
     if comparisons.empty:
         return out
     for (variant, metric), part in comparisons.groupby(["prediction", "metric"], sort=True):
         done = part[part["outcome"] == "compared"]
+        people = participant_means(done, "error") if len(done) else pd.Series(dtype=float)
+        abs_people = participant_means(done, "abs_error") if len(done) else pd.Series(dtype=float)
         row: dict[str, Any] = {
             "prediction": variant, "metric": metric, "unit": part["unit"].iloc[0],
             "trials": int(len(part)), "compared": int(len(done)),
             "outcomes": {k: int(v) for k, v in part["outcome"].value_counts().sort_index().items()},
             "not_compared_reasons": {k: int(v) for k, v in
                                      part.loc[part["outcome"] == "not_compared", "reason"].value_counts().items()},
-            "bias": float(done["error"].mean()) if len(done) else None,
-            "mae": float(done["abs_error"].mean()) if len(done) else None,
+            "bias": float(people.mean()) if len(people) else None,
+            "mae": float(abs_people.mean()) if len(abs_people) else None,
+            "trial_bias": float(done["error"].mean()) if len(done) else None,
+            "trial_mae": float(done["abs_error"].mean()) if len(done) else None,
             "claim": part["claim"].iloc[0],
         }
-        people = participant_means(done, "error") if len(done) else pd.Series(dtype=float)
         row["participants"] = int(len(people))
         if len(people) >= stats.min_participants:
             lo, hi = bootstrap_ci(people.to_numpy(), stats.bootstrap, stats.seed)

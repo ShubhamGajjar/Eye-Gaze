@@ -103,7 +103,7 @@ class LandmarkRidge:
         if self.population is not None:
             if pid in self.population_trained_on:
                 return unavailable(f"participant {pid} was in this model's training data")
-            ridge_map, trained_on = self.population, self.population_trained_on
+            ridge_map, trained_on, calibrated_on = self.population, self.population_trained_on, []
             calibration = {"fit_on": "none (population model; any personal calibration is a separate step)"}
         else:
             n = int(m["calibration"].sum())
@@ -113,7 +113,7 @@ class LandmarkRidge:
             Y = lab[["target_x_norm", "target_y_norm"]].to_numpy(np.float64)
             ridge_map = fit_ridge(X[m["calibration"]], Y[m["calibration"]], self.ridge)
             points = lab.loc[m["calibration"], ["target_x_norm", "target_y_norm"]].drop_duplicates()
-            trained_on = [pid]
+            trained_on, calibrated_on = [], [pid]
             calibration = {"fit_on": "this participant's calibration block", "frames": n, "points": int(len(points))}
 
         ok = m["face"] & m["finite"]
@@ -134,7 +134,7 @@ class LandmarkRidge:
             model={"name": self.name, "version": self.version, "ridge": self.ridge,
                    "mode": "population" if self.population else "personal",
                    "map": ridge_map.to_dict()},
-            trained_on=trained_on, calibration=calibration,
+            trained_on=trained_on, calibrated_on=calibrated_on, calibration=calibration,
             nominal_period_ms=float(np.median(np.diff(trace["t_ms"]))) if len(trace) > 1 else None,
             notes=["baseline, not workstream B's model"],
         )

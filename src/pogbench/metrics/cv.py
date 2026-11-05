@@ -118,11 +118,23 @@ def spatial_measures(
     if "distance_mm" not in lab:
         lab["distance_mm"] = np.nan
     lab["distance_mm"] = lab["distance_mm"].fillna(fallback_distance_mm)
-    pairs = pair_samples(ref, prediction, settings.max_pair_dt_ms).merge(lab, on="t_ms", how="left")
-    pairs["block_role"] = pairs["block_role"].fillna("")
+    # Block roles, phases and distance come from the camera frame nearest each reference
+    # sample (never an exact-time join: a reference on its own clock, such as an external
+    # tracker, would otherwise lose its scopes and have its calibration block scored).
+    lab = lab.sort_values("t_ms").assign(_frame=True)
+    pairs = pd.merge_asof(pair_samples(ref, prediction, settings.max_pair_dt_ms), lab, on="t_ms",
+                          direction="nearest", tolerance=settings.max_pair_dt_ms)
+    matched = pairs["_frame"].eq(True).to_numpy()
+    unmatched = int((~matched).sum())
+    pairs = pairs[matched].drop(columns="_frame")
+    pairs["block_role"] = pairs["block_role"].fillna("") if "block_role" in pairs else ""
     calib = pairs["block_role"] == "calibration"
 
     rows = _scope_rows("evaluation", pairs[~calib], px_per_mm, settings)
+    if unmatched:
+        rows.append(_row("evaluation", "unscored_samples", float(unmatched), "count", unmatched, OK,
+                         f"reference samples with no camera frame within {settings.max_pair_dt_ms:g} ms: their block "
+                         "role is unknown, so they are not scored"))
     for name, part in pairs[~calib].groupby("block_name", dropna=True):
         rows += _scope_rows(f"block:{name}", part, px_per_mm, settings)
     if calib.any():
@@ -133,10 +145,12 @@ def spatial_measures(
         pred_ok = prediction[prediction["status"] == "ok"]
         lag = estimate_lag_ms(pursuit["t_ms"].to_numpy(), pursuit[["ref_x", "ref_y"]].to_numpy(),
                               pred_ok["t_ms"].to_numpy(), pred_ok[["x_px", "y_px"]].to_numpy(),
-                              max_lag_ms=settings.pursuit_lag_max_ms)
+                              max_lag_ms=settings.pursuit_lag_max_ms, min_r=settings.lag_min_r)
         if lag is None:
             rows.append(_row("pursuit", "lag_ms", None, "ms", len(pursuit), UNAVAILABLE,
                              "pursuit too short or too gappy to estimate a lag"))
+        elif lag["problem"]:
+            rows.append(_row("pursuit", "lag_ms", None, "ms", lag["n"], UNAVAILABLE, lag["problem"]))
         else:
             rows.append(_row("pursuit", "lag_ms", lag["lag_ms"], "ms", lag["n"]))
             rows.append(_row("pursuit", "lag_peak_r", lag["r"], "r", lag["n"]))
@@ -144,29 +158,77 @@ def spatial_measures(
     return rows
 
 
-def onset_lag_rows(labels: pd.DataFrame, prediction: pd.DataFrame, settings: SpatialSettings) -> list[dict[str, Any]]:
-    """Lag from the dot onsets (contract 1.1 has static dots only, no pursuit).
+ONSET_MAX_GAP_MS = 100.0  # a crossing between samples further apart than this cannot be timed
 
-    The displayed-dot trajectory — every frame with a dot on screen outside the calibration
-    block, settled or not, so the jumps are included — is cross-correlated with the prediction.
-    The lag is how long after each jump the prediction arrives: the person's own saccade
-    latency plus display, camera and model delays. A descriptive measure: displayed dots say
-    when a dot appeared, not when the eyes moved.
+
+def onset_lag_rows(labels: pd.DataFrame, prediction: pd.DataFrame, settings: SpatialSettings) -> list[dict[str, Any]]:
+    """Dot-onset lag (contract 1.1 has static dots only, no pursuit): how long after each new
+    dot the prediction arrives.
+
+    Every frame with a dot on screen outside the calibration block counts, settled or not. A
+    jump happens between the last frame showing the old dot and the first showing the new one
+    (half a frame before the latter). For each jump the prediction is projected onto the line
+    from the old dot to the new one; the arrival is where it crosses halfway and then stays past
+    it for ``onset_stable_samples`` samples, interpolated between the two samples around the
+    crossing. The session value is the median over jumps. A jump is left out — never guessed —
+    when the crossing falls in a gap, the prediction was already past halfway at the jump, or
+    the dot is not reached before the next jump or ``onset_lag_max_ms``. The lag includes the
+    person's own saccade latency: displayed dots say when a dot appeared, not when eyes moved.
     """
     need = {"t_ms", "target_x_px", "target_y_px", "phase"}
     if not need <= set(labels.columns):
         return []
     role = labels["block_role"].fillna("") if "block_role" in labels else pd.Series("", index=labels.index)
     shown = labels[labels["target_x_px"].notna() & labels["target_y_px"].notna()
-                   & labels["phase"].isin(FIXATION_PHASES) & (role != "calibration")]
+                   & labels["phase"].isin(FIXATION_PHASES) & (role != "calibration")].sort_values("t_ms")
     if len(shown) < settings.min_frames or len(shown[["target_x_px", "target_y_px"]].drop_duplicates()) < 2:
         return []
-    pred_ok = prediction[prediction["status"] == "ok"]
-    lag = estimate_lag_ms(shown["t_ms"].to_numpy(), shown[["target_x_px", "target_y_px"]].to_numpy(),
-                          pred_ok["t_ms"].to_numpy(), pred_ok[["x_px", "y_px"]].to_numpy(),
-                          max_lag_ms=settings.pursuit_lag_max_ms)
-    if lag is None:
-        return [_row("dot onsets", "onset_lag_ms", None, "ms", len(shown), UNAVAILABLE,
-                     "too few dot jumps with predictions to estimate a lag")]
-    return [_row("dot onsets", "onset_lag_ms", lag["lag_ms"], "ms", lag["n"]),
-            _row("dot onsets", "onset_lag_peak_r", lag["r"], "r", lag["n"])]
+    t = shown["t_ms"].to_numpy(np.float64)
+    xy = shown[["target_x_px", "target_y_px"]].to_numpy(np.float64)
+    period = float(np.median(np.diff(t)))
+    moved = np.where(np.hypot(*(xy[1:] - xy[:-1]).T) > 1.0)[0] + 1
+    jumps = [(t[k] - min(t[k] - t[k - 1], period) / 2, xy[k - 1], xy[k]) for k in moved]
+    ok = (prediction["status"] == "ok") & prediction["x_px"].notna() & prediction["y_px"].notna()
+    pred = prediction[ok].sort_values("t_ms")
+    tp, pp = pred["t_ms"].to_numpy(np.float64), pred[["x_px", "y_px"]].to_numpy(np.float64)
+
+    lags: list[float] = []
+    gap = missed = already = 0
+    k_need = max(1, int(settings.onset_stable_samples))
+    for n, (jump_t, old, new) in enumerate(jumps):
+        stop = min(jump_t + settings.onset_lag_max_ms, jumps[n + 1][0] if n + 1 < len(jumps) else np.inf)
+        m = (tp >= jump_t - period) & (tp < stop)
+        ts, ps = tp[m], pp[m]
+        d = new - old
+        s = (ps - old) @ d / float(d @ d)  # 0 at the old dot, 1 at the new one
+        arrival = None
+        for i in range(len(ts) - k_need + 1):
+            run_t = ts[i:i + k_need]
+            if (s[i:i + k_need] >= 0.5).all() and not (np.diff(run_t) > ONSET_MAX_GAP_MS).any():
+                arrival = i
+                break
+        if arrival is None:
+            missed += 1
+        elif arrival == 0:  # the first sample is already past halfway: before the jump, or after a gap
+            if ts[0] <= jump_t:
+                already += 1
+            else:
+                gap += 1
+        elif s[arrival - 1] >= 0.5 or ts[arrival] - ts[arrival - 1] > ONSET_MAX_GAP_MS:
+            gap += 1  # the crossing itself is hidden by a gap
+        else:
+            i0, i1 = arrival - 1, arrival
+            cross = ts[i0] + (0.5 - s[i0]) / (s[i1] - s[i0]) * (ts[i1] - ts[i0])
+            lags.append(float(cross - jump_t))
+    total = len(jumps)
+    left_out = (f"{gap} with a gap in the prediction at the crossing, {missed} not reached in time, "
+                f"{already} already past halfway at the jump")
+    if len(lags) < settings.onset_min_jumps:
+        return [_row("dot onsets", "onset_lag_ms", None, "ms", total, UNAVAILABLE,
+                     f"only {len(lags)} of {total} dot jumps could be timed (need {settings.onset_min_jumps}): {left_out}")]
+    arr = np.asarray(lags)
+    q75, q25 = np.percentile(arr, [75, 25])
+    note = f"median over {len(arr)} of {total} dot jumps" + (f"; left out: {left_out}" if len(arr) < total else "")
+    return [_row("dot onsets", "onset_lag_ms", float(np.median(arr)), "ms", len(arr), OK, note),
+            _row("dot onsets", "onset_lag_iqr_ms", float(q75 - q25), "ms", len(arr)),
+            _row("dot onsets", "onset_jumps_timed", float(len(arr)), "count", total)]

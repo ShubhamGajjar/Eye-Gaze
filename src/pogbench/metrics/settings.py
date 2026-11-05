@@ -18,7 +18,11 @@ import yaml
 class SpatialSettings:
     max_pair_dt_ms: float = 20.0  # pair prediction and reference samples at most this far apart
     min_frames: int = 10  # fewer usable frames in a scope → unavailable
-    pursuit_lag_max_ms: float = 500.0
+    pursuit_lag_max_ms: float = 500.0  # cross-correlation search (contract-1.0 pursuit)
+    lag_min_r: float = 0.5  # pursuit lag with a weaker peak correlation → unavailable
+    onset_lag_max_ms: float = 1000.0  # a dot not reached this long after its jump counts as not reached
+    onset_stable_samples: int = 3  # the prediction must stay past halfway this many samples
+    onset_min_jumps: int = 3  # fewer timed dot jumps → unavailable
 
 
 @dataclass(frozen=True)
@@ -69,14 +73,21 @@ class MeasureSettings:
         """(setting, value) rows for the report's demonstration-choices table."""
         rows = [
             ("anchor event", self.anchor_event),
-            ("analysis window", f"[anchor + {self.window_ms[0]:g} ms, anchor + {self.window_ms[1]:g} ms)"),
-            ("latency search", f"[anchor, anchor + {self.window_ms[1]:g} ms)"),
+            ("analysis window", f"[anchor + {self.window_ms[0]:g} ms, anchor + {self.window_ms[1]:g} ms), cut at "
+                                "the trial end; a prediction is scored only where the reference is known"),
+            ("latency search", f"[anchor, anchor + {self.window_ms[1]:g} ms), cut at the trial end"),
             ("minimum coverage for eligibility", f"{self.min_coverage:g}"),
             ("minimum look duration", f"{self.min_look_ms:g} ms of continuous target time"),
             ("maximum sample gap", f"{self.max_sample_gap_ms:g} ms"),
             ("latency trial rule", f"trial must start on the {self.latency_requires_start_on}"),
             ("direction classes", "left / centre / right third of the screen, or off-screen; boundary margin "
                                   f"{self.direction.boundary_margin:g} of the screen width"),
+            ("dot-onset lag", f"per dot jump, when the prediction crosses halfway to the new dot and stays past it "
+                              f"for {self.spatial.onset_stable_samples} samples (within {self.spatial.onset_lag_max_ms:g} "
+                              f"ms); median over at least {self.spatial.onset_min_jumps} jumps; a crossing inside a gap "
+                              "is left out"),
+            ("pursuit lag (contract 1.0)", f"cross-correlation within ±{self.spatial.pursuit_lag_max_ms:g} ms; refused "
+                                           f"if flat, at the edge or r < {self.spatial.lag_min_r:g}"),
         ]
         for metric, over in sorted(self.per_metric.items()):
             rows.append((f"override for {metric}", ", ".join(f"{k}={v}" for k, v in over.items())))
@@ -108,4 +119,41 @@ def load_settings(path: str | Path | None) -> MeasureSettings:
             raise ValueError(f"{path.name}: direction.boundary_margin must be in [0, 1/6)")
     if not 0.0 <= float(kw.get("min_coverage", 0.5)) <= 1.0:
         raise ValueError(f"{path.name}: min_coverage must be between 0 and 1")
-    return MeasureSettings(**kw, source_file=str(path))
+    settings = MeasureSettings(**kw, source_file=str(path))
+    check_settings(settings, path.name)
+    return settings
+
+
+LATENCY_START_RULES = ("distractor", "any")
+PER_METRIC_KEYS = {"min_coverage", "min_look_ms", "window_ms", "max_sample_gap_ms", "latency_requires_start_on"}
+
+
+def check_settings(s: MeasureSettings, where: str = "settings") -> None:
+    """Refuse settings the code would silently ignore or misread (a typo must never pass as a
+    demonstration choice printed in the report)."""
+    import pogbench.metrics.psycho  # noqa: F401  (registers the behavioural metrics)
+    from pogbench.metrics import METRICS
+
+    if s.latency_requires_start_on not in LATENCY_START_RULES:
+        raise ValueError(f"{where}: latency_requires_start_on must be one of {list(LATENCY_START_RULES)}")
+    if s.statistics.min_participants < 2:
+        raise ValueError(f"{where}: statistics.min_participants must be at least 2")
+    if s.spatial.onset_stable_samples < 1 or s.spatial.onset_min_jumps < 1 or not 0.0 <= s.spatial.lag_min_r <= 1.0:
+        raise ValueError(f"{where}: spatial onset_stable_samples and onset_min_jumps must be ≥ 1, lag_min_r in [0, 1]")
+    names = set(METRICS.names())
+    for metric, over in s.per_metric.items():
+        if metric not in names:
+            raise ValueError(f"{where}: per_metric.{metric} is not a metric; use one of {sorted(names)}")
+        if "anchor_event" in (over or {}):
+            raise ValueError(f"{where}: per_metric.{metric}.anchor_event — the anchor cannot differ per metric")
+        bad = set(over or {}) - PER_METRIC_KEYS
+        if bad:
+            raise ValueError(f"{where}: per_metric.{metric} has unsupported settings {sorted(bad)}; "
+                             f"allowed: {sorted(PER_METRIC_KEYS)}")
+        if "window_ms" in over:
+            lo, hi = (float(v) for v in over["window_ms"])
+            if hi <= lo:
+                raise ValueError(f"{where}: per_metric.{metric}.window_ms must be [start, end) with end > start")
+        if over.get("latency_requires_start_on", "distractor") not in LATENCY_START_RULES:
+            raise ValueError(f"{where}: per_metric.{metric}.latency_requires_start_on must be one of "
+                             f"{list(LATENCY_START_RULES)}")

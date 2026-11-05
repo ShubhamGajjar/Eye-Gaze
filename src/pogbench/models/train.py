@@ -71,8 +71,19 @@ def load_artifact(path: Path) -> dict[str, Any]:
     return art
 
 
+def artifact_problem(art: dict[str, Any]) -> str:
+    """Why this code cannot use a saved artifact (empty = usable)."""
+    if art.get("model") != LandmarkRidge.name:
+        return f"no loader for trained model {art.get('model')!r}"
+    if art.get("feature_version") != FEATURE_VERSION:
+        return (f"built with feature version {art.get('feature_version')} but this code uses "
+                f"{FEATURE_VERSION}; retrain it with `pogbench train`")
+    return ""
+
+
 def model_from_artifact(art: dict[str, Any]) -> LandmarkRidge:
-    if art["model"] != LandmarkRidge.name:
-        raise ValueError(f"no loader for trained model {art['model']!r}")
+    problem = artifact_problem(art)
+    if problem:
+        raise ValueError(problem)
     return LandmarkRidge(ridge=art["params"]["ridge"], population=art["params"]["population"],
                          trained_on=art["trained_on"])

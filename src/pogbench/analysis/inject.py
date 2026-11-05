@@ -26,8 +26,14 @@ def inject(
     dropout_rate: float = 0.0,
     seed: int = 0,
     source: str = "model:noisy_oracle",
+    max_gap_ms: float = 100.0,
 ) -> pd.DataFrame:
-    """A prediction made from ``trace`` with the declared errors, on the same sample times."""
+    """A prediction made from ``trace`` with the declared errors, on the same sample times.
+
+    A delayed sample whose source time falls in a gap of the reference (more than
+    ``max_gap_ms`` after its last sample) is unknown, never interpolated across the gap.
+    Offset and jitter move coordinates only: label-only samples keep their label (the
+    ``noisy_oracle`` first places instructed AOIs at their centre so they can move)."""
     ref = normalize_trace(trace).sort_values("t_ms").reset_index(drop=True)
     t = ref["t_ms"].to_numpy(np.float64)
     out = ref.copy()
@@ -44,13 +50,15 @@ def inject(
             out[col] = ref[col].to_numpy()[jj]
         ok = (ref["status"] == "ok").to_numpy()
         span = t[nxt] - t[jj]
-        frac = np.where((nxt > jj) & ok[jj] & ok[nxt] & (span > 0), (src - t[jj]) / np.where(span > 0, span, 1), 0.0)
+        frac = np.where((nxt > jj) & ok[jj] & ok[nxt] & (span > 0) & (span <= max_gap_ms),
+                        (src - t[jj]) / np.where(span > 0, span, 1), 0.0)
         for col in ("x_px", "y_px"):
             v = ref[col].to_numpy(np.float64)
             out[col] = np.where(frac > 0, v[jj] + frac * (v[nxt] - v[jj]), v[jj])
-        out.loc[before, ["x_px", "y_px"]] = np.nan
-        out.loc[before, "status"] = "no_data"
-        out.loc[before, "label"] = ""
+        unknown = before | ((src - t[jj]) > max_gap_ms)  # before the trace, or inside one of its gaps
+        out.loc[unknown, ["x_px", "y_px"]] = np.nan
+        out.loc[unknown, "status"] = "no_data"
+        out.loc[unknown, "label"] = ""
     rng = np.random.default_rng(seed)
     out["x_px"] = out["x_px"] + offset_px[0]
     out["y_px"] = out["y_px"] + offset_px[1]

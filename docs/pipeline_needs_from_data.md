@@ -46,7 +46,7 @@ the one rename is marked and needs the team's agreement (CLAUDE.md, "Contract ch
 | 12 | No per-event timing uncertainty | Add `t_uncertainty_ms` to `events.csv` (draw → photons for visual events, audio output latency for cues) |
 | 13 | `stimulus.csv` logged ~70 rows/s on a 120 Hz screen (1.0 sessions) | Either the page drops animation frames while recording (worth knowing) or the docs should say "per drawn frame" |
 | 14 | The simulator logs `cue_on` but not `cue_spoken` (the recorder logs both) | Emit `cue_spoken` in `simulate.py` so simulated sessions match real ones |
-| 15 | 6–12 MB/s of JPEGs (~0.4–0.7 GB per 1-minute session) | Plan team storage (cluster / external drive); keep crops for sharing |
+| 15 | 4.5–7.7 MB/s of JPEGs in the three sessions (~0.3–0.5 GB per 1-minute session) | Plan team storage (cluster / external drive); keep crops for sharing |
 
 ## Proposed file: `annotations.csv` (hand coding)
 

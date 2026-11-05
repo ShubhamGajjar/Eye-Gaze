@@ -6,7 +6,10 @@ Every model, however it was trained, is wrapped so the pipeline can call it the 
   :func:`pogbench.models.image_runner.run_image_model` feeds it the crops from
   ``pogbench annotate`` and maps its gaze vectors to the screen.
 * :class:`TraceModel` — anything that turns one session into a gaze trace directly (the
-  landmark baseline, diagnostics, a wrapped image model). This is what the runner calls.
+  landmark baseline, diagnostics, a wrapped image model).
+
+The runner accepts both: a registered model with ``predict_session`` is called directly; one
+with ``predict`` and a ``spec`` (an image model) goes through ``run_image_model``.
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ class AdapterSpec:
     output: Literal["gaze_vector", "screen_px", "aoi_class"] = "gaze_vector"
     pitchyaw_convention: str = "mpiigaze"  # see pogbench.geometry.angles
     trained_on: tuple[str, ...] = ()  # dataset/participant ids, for train/test overlap checks
+    version: str = "0"  # bump when the model changes; part of the prediction cache key
+    weights_sha256: str = ""  # hash of the weights file, so retrained weights never reuse old outputs
 
 
 class GazeModel(Protocol):

@@ -52,7 +52,8 @@ def test_baseline_fits_only_on_the_calibration_block(sim_root):
     s = load_session(sim_root)
     d = fake_derived(s)
     pred = LandmarkRidge(ridge=1e-3).predict_session(SessionInputs(session=s, derived=d))
-    assert not pred.unavailable and pred.info.trained_on == [s.participant_id]
+    # a personal fit is a calibration on this person's calibration block, not training data
+    assert not pred.unavailable and pred.info.calibrated_on == [s.participant_id] and pred.info.trained_on == []
     assert pred.info.calibration["frames"] == 120
     held_out = d.labels["block_role"] == "validation"
     err = np.hypot(pred.trace.loc[held_out, "x_px"] - d.labels.loc[held_out, "target_x_px"],

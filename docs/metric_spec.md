@@ -18,7 +18,7 @@ Each metric needs all of these, written down before anyone looks at test results
 | Field | Example (latency) |
 |---|---|
 | Formula and units | time from the anchor to the start of the first qualifying target look, ms |
-| Window and anchor event | search `[anchor, anchor + 1800 ms)` — the recorder's AOI look period (the worked example uses 2000 ms); anchor `cue_spoken` (→ `cue_noun_onset` when logged) |
+| Window and anchor event | search `[anchor, anchor + 1800 ms)` cut at the trial end — the recorder's AOI look period (the worked example uses 2000 ms); anchor `cue_spoken` (→ `cue_noun_onset` when logged) |
 | Denominator | — (for proportion: target ÷ (target + distractor)) |
 | Missing-data rule | unknown time is unknown (two-scenario rule below) |
 | No-response rule | `no_response` only if no qualifying look *could* have happened |
@@ -35,6 +35,16 @@ on the reference and on every prediction, so differences come from the data, not
 
 - **Time.** Each sample covers `[t_i, t_i + min(t_{i+1} − t_i, max_sample_gap_ms))`; time no
   sample covers is unknown. Timelines come from timestamps, never frame counts.
+- **Window.** `[anchor + start, anchor + end)`, **cut at the trial end**: after it the trial is
+  over, so that time is neither looking nor missing data. (The recorder ends an AOI trial
+  1800 ms after `cue_on`; `cue_spoken` comes later, so an uncut window would always run past
+  the trial and turn clean trials `uncertain`.) Windows and sample gaps can differ per metric
+  (`per_metric: {latency_ms: {window_ms: [300, 1800]}}`); the anchor cannot.
+- **Same time on both sides.** A prediction is measured only over the part of the window its
+  reference is known, so a comparison never sets one side's dwell against a shorter stretch on
+  the other. Against displayed targets that is the *instructed span* (the recorder names the
+  object from 500 ms after the cue, and only while the face is visible); with hand coding it
+  is the coded time. For latency the rest of the search counts as unknown.
 - **States** stay distinct: an AOI id, `elsewhere` (on screen, outside AOIs), `offscreen`, and the
   unknown states `blink`, `track_fail` (no face, low quality, model error) and `no_data`.
 - **Coverage** = observed time ÷ window length (observed = AOIs + elsewhere + off screen).
@@ -44,7 +54,12 @@ on the reference and on every prediction, so differences come from the data, not
   `no_response`, `uncertain` (with the possible range) or `undefined` (zero denominator).
 - **Claims.** Against displayed targets a comparison means "agreement with *intended* looking,
   assuming the participant complied" — never verified dwell time — and the reference has no
-  coverage (a target log is not gaze tracking).
+  coverage measure (a target log is not gaze tracking). Its eligibility rule uses the
+  instructed span instead: a trial whose instruction covers less than `min_coverage` of the
+  window is excluded. Latency eligibility is judged on the latency search span.
+- **Aggregation.** Trial → participant → across participants: the reported bias and MAE
+  average each person's trials first, so everyone counts equally (`trial_bias` / `trial_mae`
+  in `summary.json` pool the trials instead).
 
 ## The four demonstration metrics
 
@@ -119,10 +134,23 @@ right 0.681, precision left 0.738 / centre 0 / right 1.0 — all checked by `pog
 
 Scored on usable target frames outside the calibration block (that block is reported as an
 in-sample fit): frames, data loss, median/mean error in px, mm and degrees (from the per-frame
-iris distance), accuracy (mean error), bias x/y, precision (RMS sample-to-sample during
-fixations) and lag from cross-correlation (positive = prediction behind): `onset_lag_ms` from
-the dot jumps (how long after each new dot the prediction arrives — it includes the person's own
-saccade latency), and `lag_ms` on pursuit for contract-1.0 sessions that still have a moving dot.
+iris distance), accuracy (mean error), bias x/y and precision (RMS sample-to-sample during
+fixations). Each reference sample takes its block role, phase and distance from the nearest
+camera frame within `spatial.max_pair_dt_ms`, never from an exact timestamp match, so a
+reference on its own clock (an external tracker) cannot have its calibration block scored;
+samples with no frame nearby are counted as `unscored_samples`.
+
+Lag (positive = prediction behind):
+
+- `onset_lag_ms` (contract 1.1, static dots): for each dot jump, when the prediction crosses
+  halfway from the old dot to the new one and stays past it for `onset_stable_samples` samples,
+  interpolated between the samples around the crossing; the median over jumps, with
+  `onset_lag_iqr_ms` and `onset_jumps_timed`. A jump whose crossing falls in a gap, that the
+  prediction had already reached, or that is not reached within `onset_lag_max_ms`, is left out
+  and counted — never guessed. It includes the person's own saccade latency.
+- `lag_ms` (contract-1.0 pursuit): cross-correlation within ±`pursuit_lag_max_ms`. It is
+  *unavailable* when the correlation is flat around its peak (gaps hide the lag), peaks at the
+  edge of the search, or is weaker than `lag_min_r`.
 
 ## Checklist for B
 
@@ -132,3 +160,10 @@ saccade latency), and `lag_ms` on pursuit for contract-1.0 sessions that still h
       latency start rule; add the metrics the client needs (first look, shifts, longest look).
 - [ ] Check every number in `examples/metrics_example/expected.json` by hand.
 - [ ] Agree the anchor with A (`cue_noun_onset`).
+- [ ] Decide the window start: looking-while-listening work commonly scores 300–1800 ms after
+      the noun, because earlier shifts are not responses to it; ours starts at 0.
+- [ ] Decide a minimum latency (draft Peekbank guidance suggests about 400 ms).
+- [ ] Decide how short a gap can be bridged: at 30 fps one dropped frame leaves 16.7 ms of
+      unknown time, which makes about 13% of fully observed trials `uncertain` at 2% drops.
+- [ ] Decide a minimum target + distractor time for `prop_target` (one frame on an object
+      can give 1.0 today).

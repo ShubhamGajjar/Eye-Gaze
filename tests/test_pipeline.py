@@ -92,7 +92,10 @@ def test_recorded_sessions_end_to_end(tmp_path):
     direction = summary["direction"]["geometry_check"]
     assert direction["accuracy"] == 1.0 and direction["frames"] > 0  # and lands in the right third every frame
     assert set(direction["matrix"]) == {"left", "centre", "right", "off-screen"}
+    # the injected 100 ms delay comes back: as pursuit lag in contract-1.0 sessions, as the
+    # dot-onset lag in 1.1 sessions (static dots only)
     with open(run / "measurements.csv", encoding="utf-8") as fh:
-        lags = [r for r in csv.DictReader(fh) if r["metric"] == "lag_ms" and r["side"].startswith("noisy_oracle")]
+        lags = [r for r in csv.DictReader(fh) if r["metric"] in ("lag_ms", "onset_lag_ms")
+                and r["side"].startswith("noisy_oracle") and r["outcome"] == "ok"]
     assert lags and all(abs(float(r["value"]) - 100) <= 10 for r in lags)
     shutil.rmtree(run)

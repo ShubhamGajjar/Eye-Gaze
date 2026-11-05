@@ -68,22 +68,34 @@ def run_image_model(model: GazeModel, inputs: SessionInputs, batch_size: int = 6
     assert d is not None
     lab = d.labels
     has = lab.get("has_crops", pd.Series(False, index=lab.index)).fillna(False).to_numpy(bool)
+    if not has.any():
+        return unavailable("no normalized face crops for this session (run `pogbench annotate` with crops on)")
     gaze = np.full((len(lab), 3), np.nan)
     idx = np.where(has)[0]
+    unreadable = 0
     for start in range(0, len(idx), batch_size):
-        chunk = idx[start:start + batch_size]
-        imgs = []
-        for i in chunk:
+        imgs, rows = [], []
+        for i in idx[start:start + batch_size]:
             img = cv2.imread(str(Path(d.root) / "crops" / "face" / f"{int(lab['frame_idx'].iloc[i]):06d}.jpg"))
+            if img is None:  # missing or unreadable crop: that frame stays a model error
+                unreadable += 1
+                continue
             imgs.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB) if model.spec.channel_order == "RGB" else img)
-        gaze[chunk] = model.predict(np.stack(imgs))["gaze"]
+            rows.append(i)
+        if imgs:
+            gaze[rows] = model.predict(np.stack(imgs))["gaze"]
     xy = gaze_to_screen_px(gaze, R, origin, tuple(meta.camera.offset_mm), meta.screen.px_per_mm)
+    notes = [f"camera intrinsics: {intr_source}"]
+    if unreadable:
+        notes.append(f"{unreadable} face crop(s) missing or unreadable (scored as model errors)")
+    spec = model.spec
     return Prediction(
-        trace=screen_trace(lab, xy, f"model:{model.spec.name}"),
-        info=TraceInfo(source=f"model:{model.spec.name}", kind="prediction", session_id=inputs.session.session_id,
-                       participant_id=inputs.session.participant_id, model={"name": model.spec.name},
-                       trained_on=list(model.spec.trained_on),
-                       notes=[f"camera intrinsics: {intr_source}"]),
+        trace=screen_trace(lab, xy, f"model:{spec.name}"),
+        info=TraceInfo(source=f"model:{spec.name}", kind="prediction", session_id=inputs.session.session_id,
+                       participant_id=inputs.session.participant_id,
+                       model={"name": spec.name, "version": spec.version, "weights_sha256": spec.weights_sha256,
+                              "input": spec.input},
+                       trained_on=list(spec.trained_on), notes=notes),
     )
 
 

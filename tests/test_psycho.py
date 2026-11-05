@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from pogbench.analysis.compare import compare_measures
-from pogbench.events import AOI, Trial
+from pogbench.events import AOI, Trial, known_time, trial_timeline
 from pogbench.metrics.psycho import measure_trial
 from pogbench.metrics.settings import MeasureSettings
 
@@ -124,3 +124,59 @@ def test_missing_anchor_makes_every_metric_unavailable():
     trial = Trial(**{**TRIAL.__dict__, "anchor_ms": None})
     out = measure_trial(trace((0, 3000, "T")), trial, SETTINGS, None, 1000, 500)
     assert {m.outcome for m in out} == {"unavailable"} and "no 'cue' event logged" in out[0].reason
+
+
+def test_window_is_cut_at_the_trial_end():
+    """The recorder ends an AOI trial 1800 ms after the cue, but the anchor (speech start) comes
+    250 ms later. Time after the trial is not missing data: a fully observed trial that never
+    reaches the target stays no_response, with full coverage."""
+    trial = Trial(**{**TRIAL.__dict__, "anchor_ms": 1250.0, "t_end_ms": 2800.0})
+    m = measures(trace((-1000, 1800, "D")), trial=trial)
+    assert m["latency_ms"].outcome == "no_response" and m["coverage"].value == 1.0
+    assert m["dwell_distractor_ms"].value == 1550  # the window [1250, 2800) is 1550 ms long
+
+
+def test_prediction_is_scored_only_where_the_reference_is_known():
+    """Displayed targets name the object only from 500 ms after the cue. A prediction that is
+    right throughout must agree exactly: both sides are measured over the same 1500 ms."""
+    ref = trace((500, 2000, "T"))
+    pred = trace((-1000, 500, "D"), (500, 2000, "T"))
+    ref_m = measures(ref, reference_type="displayed_target")
+    known = known_time(trial_timeline(ref, TRIAL, 1000, 500, SETTINGS.max_sample_gap_ms))
+    pred_m = {m.metric: m for m in measure_trial(pred, TRIAL, SETTINGS, None, 1000, 500, scored=known)}
+    assert ref_m["dwell_target_ms"].value == pred_m["dwell_target_ms"].value == 1500
+    assert pred_m["dwell_distractor_ms"].value == 0 and pred_m["coverage"].value == 1.0
+    assert ref_m["prop_target"].value == pred_m["prop_target"].value == 1.0
+    errors = [r["error"] for r in compare_measures(list(ref_m.values()), list(pred_m.values())) if r["outcome"] == "compared"]
+    assert errors and all(e == 0 for e in errors)
+    # without the rule the prediction would carry 500 ms of distractor time the reference cannot see
+    assert measures(pred)["dwell_distractor_ms"].value == 500
+
+
+def test_displayed_targets_need_enough_instructed_time():
+    m = measures(trace((1400, 2000, "T")), reference_type="displayed_target")  # 600 of the 2000 ms
+    assert m["dwell_target_ms"].outcome == "excluded" and "instruction covers only 0.30" in m["dwell_target_ms"].reason
+
+
+def test_per_metric_window_override_is_applied():
+    s = MeasureSettings(window_ms=(0.0, 2000.0), max_sample_gap_ms=100.0,
+                        per_metric={"latency_ms": {"window_ms": [0.0, 1000.0]}})
+    m = {x.metric: x for x in measure_trial(trace((-1000, 1200, "D"), (1200, 3000, "T")), TRIAL, s, None, 1000, 500)}
+    assert m["latency_ms"].outcome == "no_response"  # the look at +1200 ms is outside latency's window
+    assert m["dwell_target_ms"].value == 800  # dwell keeps the 2000 ms window
+
+
+@pytest.mark.parametrize("text, message", [
+    ("per_metric: {dwell_target_ms: {min_coverage: 0.9}}", "is not a metric"),
+    ("per_metric: {latency_ms: {anchor_event: cue_on}}", "cannot differ per metric"),
+    ("per_metric: {latency_ms: {min_coverge: 0.9}}", "unsupported settings"),
+    ("latency_requires_start_on: target", "must be one of"),
+    ("statistics: {min_participants: 1}", "at least 2"),
+])
+def test_settings_that_would_be_ignored_are_refused(tmp_path, text, message):
+    from pogbench.metrics.settings import load_settings
+
+    path = tmp_path / "s.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_settings(path)

@@ -65,7 +65,12 @@ class TraceInfo(BaseModel):
     variant: str = "raw"
     model: dict[str, Any] = Field(default_factory=dict)
     trained_on: list[str] = Field(
-        default_factory=list, description="Participants whose data fitted any part of the model"
+        default_factory=list, description="Participants whose data trained the model; never evaluated on"
+    )
+    calibrated_on: list[str] = Field(
+        default_factory=list,
+        description="Participants whose own calibration block fitted a personal calibration (allowed: "
+                    "calibration-block frames are never scored)",
     )
     calibration: dict[str, Any] = Field(default_factory=dict)
     confidence_meaning: str | None = None
