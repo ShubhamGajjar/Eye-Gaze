@@ -20,6 +20,7 @@ class SpatialSettings:
     min_frames: int = 10  # fewer usable frames in a scope → unavailable
     pursuit_lag_max_ms: float = 500.0  # cross-correlation search (contract-1.0 pursuit)
     lag_min_r: float = 0.5  # pursuit lag with a weaker peak correlation → unavailable
+    lag_min_plausible_ms: float = -50.0  # a prediction further ahead of the target than this → unavailable
     onset_lag_max_ms: float = 1000.0  # a dot not reached this long after its jump counts as not reached
     onset_stable_samples: int = 3  # the prediction must stay past halfway this many samples
     onset_min_jumps: int = 3  # fewer timed dot jumps → unavailable
@@ -88,6 +89,8 @@ class MeasureSettings:
                               "is left out"),
             ("pursuit lag (contract 1.0)", f"cross-correlation within ±{self.spatial.pursuit_lag_max_ms:g} ms; refused "
                                            f"if flat, at the edge or r < {self.spatial.lag_min_r:g}"),
+            ("implausible lag", f"either lag below {self.spatial.lag_min_plausible_ms:g} ms (the prediction ahead of "
+                                "the target) is refused: eyes cannot lead the dot, so it reflects a distorted fit"),
         ]
         for metric, over in sorted(self.per_metric.items()):
             rows.append((f"override for {metric}", ", ".join(f"{k}={v}" for k, v in over.items())))
@@ -140,6 +143,8 @@ def check_settings(s: MeasureSettings, where: str = "settings") -> None:
         raise ValueError(f"{where}: statistics.min_participants must be at least 2")
     if s.spatial.onset_stable_samples < 1 or s.spatial.onset_min_jumps < 1 or not 0.0 <= s.spatial.lag_min_r <= 1.0:
         raise ValueError(f"{where}: spatial onset_stable_samples and onset_min_jumps must be ≥ 1, lag_min_r in [0, 1]")
+    if s.spatial.lag_min_plausible_ms > 0:
+        raise ValueError(f"{where}: spatial.lag_min_plausible_ms must be ≤ 0 (it bounds how far a prediction may lead)")
     names = set(METRICS.names())
     for metric, over in s.per_metric.items():
         if metric not in names:

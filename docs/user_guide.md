@@ -50,8 +50,9 @@ layout) makes that session's reference or variant *unavailable* with the reason;
   support it), *excluded* (an eligibility rule), `uncertain`, `no_response`, `undefined`.
 - Participant-level uncertainty and agreement statistics need at least
   `statistics.min_participants` people; below that the report says so instead of a number.
-- `geometry_check` must pass (< 0.5 px and no data loss in *every* session; it has no samples in
-  AOI trials, so its behavioural rows say "not applicable"). `noisy_oracle` rows are diagnostics,
+- `geometry_check` must pass (< 0.5 px and no data loss in *every* session). It only has samples
+  at point targets, so it is scored for direction on point-target frames only (it must reach
+  100%), and its behavioural rows — and its direction against hand coding — say "not applicable". `noisy_oracle` rows are diagnostics,
   not models: an injected 100 ms delay must come back as ≈ 100 ms — pursuit lag in contract-1.0
   sessions, dot-onset lag in 1.1 (the oracle follows the displayed dot on every frame that shows
   one, not only settled frames). A lag that cannot be pinned down is *unavailable* with the

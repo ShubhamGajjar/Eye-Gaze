@@ -489,8 +489,14 @@ def run_experiment(exp: Experiment, paths: Paths, out: Path | None = None, use_c
         # direction: frame-by-frame left / centre / right / off-screen agreement
         if ref is not None:
             labels = inp.derived.labels if inp.derived is not None else None
-            for name, (trace, _info) in variants.items():
-                d = direction_measures(ref, trace, labels, trials, W, H, settings.spatial.max_pair_dt_ms,
+            for name, (trace, info) in variants.items():
+                ref_d, not_applicable = direction_reference(ref, info)
+                if not_applicable:
+                    measurements.append({**base, "family": "direction", "side": name, "trial": "evaluation", "n": 0,
+                                         "metric": "direction_accuracy", "value": None, "unit": "fraction",
+                                         "outcome": UNAVAILABLE, "reason": not_applicable})
+                    continue
+                d = direction_measures(ref_d, trace, labels, trials, W, H, settings.spatial.max_pair_dt_ms,
                                        settings.direction.boundary_margin)
                 row = {**base, "family": "direction", "side": name, "trial": "evaluation", "n": d["frames"]}
                 if d["outcome"] != OK:
@@ -523,7 +529,7 @@ def run_experiment(exp: Experiment, paths: Paths, out: Path | None = None, use_c
             measurements += [{**tb, "family": "behavioural", "side": "reference", "metric": m.metric, "value": m.value,
                               "unit": m.unit, "outcome": m.outcome, "reason": m.reason, "n": None} for m in ref_m]
             for name, (trace, info) in variants.items():
-                if info.model.get("behavioural") is False:
+                if info.model.get("point_targets_only"):
                     pred_m = [Measure(m, None, u, UNAVAILABLE, f"not applicable: {info.model.get('name')} only has "
                                       "samples at point targets, none in AOI trials") for m, u in metric_outputs()]
                 else:
@@ -544,6 +550,22 @@ def run_experiment(exp: Experiment, paths: Paths, out: Path | None = None, use_c
         "direction": _direction_summary(directions, settings),
     }
     return write_run(tmp_dir, run_dir, exp, settings, summary, meas_df, comp_df, conf_df, plot_data, inputs)
+
+
+def direction_reference(ref: pd.DataFrame, info: TraceInfo) -> tuple[pd.DataFrame, str]:
+    """The reference frames a variant is scored on for direction, or why it is not applicable.
+
+    A diagnostic that only has samples at point targets (``geometry_check``) is scored only on
+    reference frames with point coordinates; frames that carry just an AOI label (displayed-target
+    AOI trials, hand coding) would otherwise count as "no prediction" and make a perfect geometry
+    look wrong. Every real model is scored on every reference frame."""
+    if not info.model.get("point_targets_only"):
+        return ref, ""
+    points = ref[ref["x_px"].notna() & ref["y_px"].notna()]
+    if points.empty:
+        return points, (f"not applicable: {info.model.get('name')} only has samples at point targets, and this "
+                        "reference has none")
+    return points, ""
 
 
 def _direction_summary(per_session: dict[str, list[dict[str, Any]]], settings: MeasureSettings) -> dict[str, Any]:

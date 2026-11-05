@@ -89,7 +89,8 @@ def _scope_rows(scope: str, df: pd.DataFrame, px_per_mm: float, settings: Spatia
     ]
     fix = d[d["phase"].isin(FIXATION_PHASES)]
     s2s = []
-    for _, seg in fix.groupby(["block", "trial", "segment"], dropna=False):
+    keys = [c for c in ("block", "trial", "segment") if c in fix]  # labels.parquet has all three
+    for _, seg in (fix.groupby(keys, dropna=False) if keys else [(None, fix)]):
         if len(seg) < 3:
             continue
         step_mm = np.hypot(np.diff(seg["pred_x"].to_numpy()), np.diff(seg["pred_y"].to_numpy())) / px_per_mm
@@ -135,7 +136,7 @@ def spatial_measures(
         rows.append(_row("evaluation", "unscored_samples", float(unmatched), "count", unmatched, OK,
                          f"reference samples with no camera frame within {settings.max_pair_dt_ms:g} ms: their block "
                          "role is unknown, so they are not scored"))
-    for name, part in pairs[~calib].groupby("block_name", dropna=True):
+    for name, part in (pairs[~calib].groupby("block_name", dropna=True) if "block_name" in pairs else []):
         rows += _scope_rows(f"block:{name}", part, px_per_mm, settings)
     if calib.any():
         rows += _scope_rows("calibration (in-sample fit)", pairs[calib], px_per_mm, settings)
@@ -149,8 +150,9 @@ def spatial_measures(
         if lag is None:
             rows.append(_row("pursuit", "lag_ms", None, "ms", len(pursuit), UNAVAILABLE,
                              "pursuit too short or too gappy to estimate a lag"))
-        elif lag["problem"]:
-            rows.append(_row("pursuit", "lag_ms", None, "ms", lag["n"], UNAVAILABLE, lag["problem"]))
+        elif lag["problem"] or _implausible_lag(lag["lag_ms"], settings):
+            rows.append(_row("pursuit", "lag_ms", None, "ms", lag["n"], UNAVAILABLE,
+                             lag["problem"] or _implausible_lag(lag["lag_ms"], settings)))
         else:
             rows.append(_row("pursuit", "lag_ms", lag["lag_ms"], "ms", lag["n"]))
             rows.append(_row("pursuit", "lag_peak_r", lag["r"], "r", lag["n"]))
@@ -159,6 +161,15 @@ def spatial_measures(
 
 
 ONSET_MAX_GAP_MS = 100.0  # a crossing between samples further apart than this cannot be timed
+
+
+def _implausible_lag(lag_ms: float, settings: SpatialSettings) -> str:
+    """Why a lag cannot be a timing measure (empty = plausible). Eyes cannot lead a dot: a
+    prediction far ahead of the target means the spatial fit is distorted, not that it is fast."""
+    if lag_ms < settings.lag_min_plausible_ms:
+        return (f"the prediction runs {-lag_ms:.0f} ms ahead of the target, which eyes cannot do: this reflects a "
+                f"distorted spatial fit, not timing (limit {settings.lag_min_plausible_ms:g} ms, a demonstration choice)")
+    return ""
 
 
 def onset_lag_rows(labels: pd.DataFrame, prediction: pd.DataFrame, settings: SpatialSettings) -> list[dict[str, Any]]:
@@ -227,6 +238,9 @@ def onset_lag_rows(labels: pd.DataFrame, prediction: pd.DataFrame, settings: Spa
         return [_row("dot onsets", "onset_lag_ms", None, "ms", total, UNAVAILABLE,
                      f"only {len(lags)} of {total} dot jumps could be timed (need {settings.onset_min_jumps}): {left_out}")]
     arr = np.asarray(lags)
+    implausible = _implausible_lag(float(np.median(arr)), settings)
+    if implausible:
+        return [_row("dot onsets", "onset_lag_ms", None, "ms", len(arr), UNAVAILABLE, implausible)]
     q75, q25 = np.percentile(arr, [75, 25])
     note = f"median over {len(arr)} of {total} dot jumps" + (f"; left out: {left_out}" if len(arr) < total else "")
     return [_row("dot onsets", "onset_lag_ms", float(np.median(arr)), "ms", len(arr), OK, note),

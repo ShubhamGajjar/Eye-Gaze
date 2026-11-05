@@ -407,9 +407,10 @@ def write_run(tmp: Path, final: Path, exp: Any, settings: MeasureSettings, summa
             input_files.append(Path(spec["artifact"]))
     outputs = sorted(p for p in tmp.rglob("*") if p.is_file())
     manifest = build_manifest(
-        experiment={"name": exp.name, "file": str(exp.source) if exp.source else None,
+        # repo-relative POSIX paths (as for the inputs), so manifests compare across machines
+        experiment={"name": exp.name, "file": _rel(exp.source) if exp.source else None,
                     "sha256": sha256_file(exp.source) if exp.source and exp.source.is_file() else None},
-        settings={"file": settings.source_file,
+        settings={"file": _rel(Path(settings.source_file)) if settings.source_file else None,
                   "sha256": sha256_file(Path(settings.source_file)) if settings.source_file else None},
         code={"package_sha256": code_sha256(), "files": code_files},
         inputs={_rel(p): sha256_file(p) for p in dict.fromkeys(input_files)},

@@ -45,6 +45,9 @@ def test_worked_example_is_reproducible(tmp_path):
     ma, mb = (json.loads((r / "manifest.json").read_text()) for r in (a, b))
     ma.pop("created_at"), mb.pop("created_at")
     assert ma == mb and ma["platform"]["packages"] and ma["code"]["package_sha256"]
+    # repo-relative POSIX paths, so manifests from different machines compare
+    assert ma["experiment"]["file"] == "examples/metrics_example/experiment.yaml"
+    assert ma["settings"]["file"] == "examples/metrics_example/settings.yaml"
 
 
 def _text(path: Path) -> bytes:

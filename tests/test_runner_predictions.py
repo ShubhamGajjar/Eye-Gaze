@@ -96,3 +96,21 @@ def test_cache_never_reuses_a_prediction_from_a_different_training_set(tmp_path)
     assert grown[1].trained_on == ["P2", "P3"]
     leaky = build_prediction(spec, inp, cache, pop(3, ["P1", "P2"]))
     assert leaky[0] is None and "P1 was in this model's training data" in leaky[2]
+
+
+def test_point_target_diagnostics_are_scored_for_direction_on_point_targets_only():
+    """geometry_check only has samples at point targets. Frames that carry just an AOI label
+    (displayed-target AOI trials, hand coding) must not count against it as "no prediction"."""
+    from pogbench.runner import direction_reference
+
+    geo = TraceInfo(source="model:geometry_check", kind="prediction",
+                    model={"name": "geometry_check", "point_targets_only": True})
+    model = TraceInfo(source="model:m", kind="prediction", model={"name": "m"})
+    ref = pd.DataFrame({"t_ms": [0.0, 33.3, 66.6], "x_px": [100.0, np.nan, np.nan], "y_px": [200.0, np.nan, np.nan],
+                        "status": "ok", "label": ["", "ball", "ball"]})
+    points, why = direction_reference(ref, geo)
+    assert why == "" and list(points["t_ms"]) == [0.0]
+    every, why = direction_reference(ref, model)
+    assert why == "" and len(every) == 3  # a real model is scored on every reference frame
+    _, why = direction_reference(ref[ref["label"] != ""], geo)  # hand coding: labels only
+    assert why.startswith("not applicable")

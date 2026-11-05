@@ -123,7 +123,7 @@ class GeometryCheck:
         xy = gaze_to_screen_px(g, R, origin, tuple(meta.camera.offset_mm), meta.screen.px_per_mm)
         info = TraceInfo(source=f"model:{self.name}", kind="prediction", session_id=inputs.session.session_id,
                          participant_id=inputs.session.participant_id,
-                         model={"name": self.name, "version": self.version, "behavioural": False},
+                         model={"name": self.name, "version": self.version, "point_targets_only": True},
                          notes=["diagnostic: replays the dataset's gaze labels through the screen mapping; "
                                 "must score ≈ 0 px", f"camera intrinsics: {intr_source}"])
         return Prediction(trace=screen_trace(lab, xy, f"model:{self.name}"), info=info)

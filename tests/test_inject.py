@@ -142,3 +142,21 @@ def test_offset_moves_instructed_aoi_samples():
     placed = labels_to_aoi_centres(ref, [trial])
     assert (placed["x_px"] == 250).all() and (placed["label"] == "").all()
     assert set(sample_states(inject(placed, offset_px=(-200, 0)), trial.aois, 1000, 500)) == {"D"}
+
+
+def test_a_prediction_ahead_of_the_target_is_not_reported_as_a_lag():
+    """A pursuit trace that leads the dot by 100 ms correlates well, but eyes cannot lead a
+    moving dot: such a 'lag' is a distorted fit, so it is unavailable with the reason."""
+    from pogbench.metrics.cv import spatial_measures
+
+    ref = moving_trace(600)
+    lab = pd.DataFrame({"t_ms": ref["t_ms"], "block": 1, "trial": 0, "segment": 0, "phase": "pursuit",
+                        "block_role": "train", "target_x_px": ref["x_px"], "target_y_px": ref["y_px"],
+                        "distance_mm": 600.0})
+    early = inject(ref, delay_ms=-100.0)
+    rows = {(r["scope"], r["metric"]): r for r in spatial_measures(ref, early, lab, 3.78, 600.0, SpatialSettings())}
+    row = rows[("pursuit", "lag_ms")]
+    assert row["outcome"] == "unavailable" and "ahead of the target" in row["reason"]
+    late = inject(ref, delay_ms=100.0)
+    rows = {(r["scope"], r["metric"]): r for r in spatial_measures(ref, late, lab, 3.78, 600.0, SpatialSettings())}
+    assert rows[("pursuit", "lag_ms")]["outcome"] == "ok" and abs(rows[("pursuit", "lag_ms")]["value"] - 100) <= 5

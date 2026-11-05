@@ -151,6 +151,9 @@ Lag (positive = prediction behind):
 - `lag_ms` (contract-1.0 pursuit): cross-correlation within ±`pursuit_lag_max_ms`. It is
   *unavailable* when the correlation is flat around its peak (gaps hide the lag), peaks at the
   edge of the search, or is weaker than `lag_min_r`.
+- Either lag is *unavailable* below `lag_min_plausible_ms` (−50 ms, a demonstration choice): a
+  prediction that runs ahead of the dot is not fast, it is spatially distorted (a weak
+  population model gave −90 ms on our recordings), so the number would not be a timing measure.
 
 ## Checklist for B
 
