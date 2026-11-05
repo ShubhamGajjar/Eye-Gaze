@@ -3,7 +3,8 @@
 import { api, Logger, Stream } from './api.js';
 import { Sound } from './audio.js';
 import { Camera, FrameCapture, listCameras } from './camera.js';
-import { analyze, drawOverlay, evaluate, FaceTracker, focalFor, IRIS_MM, measureLighting, summarize } from './face.js';
+import { analyze, drawOverlay, evaluate, FaceTracker, focalFor, gateStep, IRIS_MM, measureLighting, summarize } from './face.js';
+import { HeadGuard, medianPose, poseFrom } from './head.js';
 import { Player } from './player.js';
 import { $, $$, AUTO, DEV, detectOS, el, measureRefreshHz, median, params, round, sleep, store, waitFor } from './util.js';
 
@@ -51,6 +52,9 @@ const overlay = {
     $('#overlay-key').innerHTML = keyHtml;
     $('#overlay').classList.remove('hidden');
   },
+  setKey(html) {
+    $('#overlay-key').innerHTML = html;
+  },
   hide() {
     $('#overlay').classList.add('hidden');
     $('#overlay-extra').replaceChildren();
@@ -88,7 +92,7 @@ async function init() {
   }
   const sel = $('#protocol-select');
   sel.replaceChildren(...S.protocols.map((p) => el('option', { value: p.name, text: `${p.name} — ~${p.estimated_minutes} min (${p.profile})` })));
-  sel.value = store.get('protocol', 'adult_standard');
+  sel.value = params.get('protocol') || store.get('protocol', 'adult_standard');
   if (!sel.value) sel.selectedIndex = 0;
   sel.addEventListener('change', describeProtocol);
   describeProtocol();
@@ -409,7 +413,10 @@ async function openAlign() {
     $('#align-skip').classList.remove('hidden');
     return;
   }
-  Object.assign(gate, { running: true, samples: [], lights: [], stableMs: 0, lastT: performance.now(), frame: 0 });
+  Object.assign(gate, {
+    running: true, samples: [], lights: [], stableMs: 0, lastT: performance.now(), frame: 0,
+    blinkMs: 0, badMs: 0, ready: false,
+  });
   const canvas = $('#align-overlay');
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
@@ -426,8 +433,7 @@ async function openAlign() {
     gate.lastLight = light;
     gate.last = m;
     const checks = evaluate(m, light, th, S.protocol.profile);
-    const ok = checks.filter((c) => c.required).every((c) => c.ok);
-    gate.stableMs = ok ? gate.stableMs + (now - gate.lastT) : 0;
+    const { ok, brief, failing } = gateStep(gate, checks, now - gate.lastT, th.stable_ms);
     gate.lastT = now;
     if (ok) {
       gate.samples.push(m);
@@ -435,17 +441,18 @@ async function openAlign() {
       if (gate.samples.length > 45) gate.samples.shift();
       if (gate.lights.length > 45) gate.lights.shift();
     }
-    const ready = gate.stableMs >= th.stable_ms;
+    const ready = gate.ready;
     if (ready && $('#align-start').disabled) sound.unlock();
     $('#align-start').disabled = !ready;
-    $('#align-bar').style.width = `${Math.min(100, (100 * gate.stableMs) / th.stable_ms)}%`;
-    const firstBad = checks.find((c) => c.required && !c.ok) || checks.find((c) => !c.ok);
+    $('#align-bar').style.width = `${ready ? 100 : Math.min(100, (100 * gate.stableMs) / th.stable_ms)}%`;
+    // a passing blink is not worth a hint; anything else gets one once it lasts a moment
+    const firstBad = brief ? null : failing[0] || checks.find((c) => !c.ok);
     $('#align-hint').textContent = ready ? 'Ready! Press Start recording (or Space).' : firstBad?.hint || 'Perfect — hold still…';
     $('#align-checks').replaceChildren(...checks.map((c) => el('li', { class: `${c.ok ? 'ok' : 'bad'} ${c.required ? '' : 'adv'}` },
       el('span', { text: c.label }), el('span', { class: 'v', text: c.value || '' }))));
     canvas.width = W;
     canvas.height = H;
-    drawOverlay(ctx, m, W, H, ok);
+    drawOverlay(ctx, m, W, H, ok || brief);
     if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop);
     else requestAnimationFrame(loop);
   };
@@ -481,14 +488,19 @@ class LiveQC {
     this.samples = [];
     this.lastFaceT = performance.now();
   }
-  add(t, faceOk, eyesOk) {
-    this.samples.push({ t, faceOk, ok: faceOk && eyesOk });
+  add(t, faceOk, eyesOk, pose = null) {
+    this.samples.push({ t, faceOk, ok: faceOk && eyesOk, pose });
     if (faceOk) this.lastFaceT = t;
     if (this.samples.length > 3000) this.samples.splice(0, 1000);
   }
   quality(t0, t1) {
     const s = this.samples.filter((x) => x.t >= t0 && x.t <= t1);
-    return { n: s.length, okFrac: s.length ? s.filter((x) => x.ok).length / s.length : 1 };
+    const frac = (f) => (s.length ? s.filter(f).length / s.length : 1);
+    return { n: s.length, faceFrac: frac((x) => x.faceOk), okFrac: frac((x) => x.ok) };
+  }
+  /** Median head pose of the samples in [t0, t1] (null if fewer than `min` faces). */
+  poseBetween(t0, t1, min = 2) {
+    return medianPose(this.samples.filter((x) => x.pose && x.t >= t0 && x.t <= t1).map((x) => x.pose), min);
   }
   faceOkFor(ms) {
     const t = performance.now();
@@ -640,7 +652,8 @@ async function startRecording() {
       const m = analyze(res, video.videoWidth, video.videoHeight, f);
       const faceOk = m.nFaces > 0;
       const blink = faceOk ? Math.max(m.blinkL ?? 0, m.blinkR ?? 0) : null;
-      qc.add(h.cb, faceOk, faceOk && blink <= th.max_blink);
+      qc.add(h.cb, faceOk, faceOk && blink <= th.max_blink,
+        faceOk ? poseFrom(m, video.videoWidth, video.videoHeight) : null);
       log.qc({
         t_ms: h.t, frame_idx: h.i, n_faces: m.nFaces, face_ok: faceOk ? 1 : 0,
         yaw_deg: round(m.yaw, 2), pitch_deg: round(m.pitch, 2), roll_deg: round(m.roll, 2),
@@ -655,9 +668,19 @@ async function startRecording() {
     log.event('qc_warning', { data: { message: 'no camera frames after 6 s' } });
   }
 
+  const guard = new HeadGuard({
+    poseBetween: (t0, t1, min) => qc.poseBetween(t0, t1, min),
+    enabled: () => !AUTO && !!S.qcTracker,
+    frameSize: () => [video.videoWidth, video.videoHeight],
+    log, overlay, makePreview, profile: proto.profile,
+  });
   player = new Player({
     canvas: $('#stim'), schedule: created.schedule, log, sound, overlay, pxPerMm, qc,
-    hooks: { onBreak: (text) => breakCard(text, qc), onPause: (reason) => pauseCard(reason, qc) },
+    hooks: {
+      onBreak: (text) => breakCard(text, qc),
+      onPause: (reason) => pauseCard(reason, qc),
+      afterCard: (kind) => guard.afterCard(kind, player),
+    },
   });
   S.player = player;
   await player.run();
@@ -761,6 +784,7 @@ function showDone(result) {
   if (result.error) {
     $('#done-title').textContent = 'Something went wrong';
     box.replaceChildren(el('p', { class: 'error', text: result.error }));
+    $('#done-view').classList.add('hidden');
     return;
   }
   const v = result.validation;
@@ -775,8 +799,8 @@ function showDone(result) {
     el('table', { class: 'summary' }, ...rows),
     issues.length ? el('ul', { class: 'issues' }, ...issues) : el('p', { class: 'muted', text: 'No issues found.' }),
     el('p', { class: 'small muted', text: `Next: uv run pogbench annotate "${result.folder}"` }),
-    el('p', {}, el('a', { href: `/viewer/?session=${encodeURIComponent(result.session_id)}`, target: '_blank', text: 'Open this recording in the viewer' })),
   );
+  $('#done-view').href = `/viewer/?session=${encodeURIComponent(result.session_id)}`;
 }
 
 // ---------------------------------------------------------------------------------------

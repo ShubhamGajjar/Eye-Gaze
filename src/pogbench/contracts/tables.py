@@ -45,7 +45,6 @@ STIMULUS_COLUMNS = [
     "x_px",  # CSS px in the stimulus area
     "y_px",
     "radius_px",
-    "probe",  # attention-probe letter shown inside the target, else empty
     "info",  # look_away direction, cued AOI id, ... else empty
 ]
 
@@ -76,16 +75,16 @@ PHASES = {
     "fixation",  # static target (calibration, random points, validation)
     "saccade_center",  # central fixation before a jump
     "saccade_target",  # target after a jump
-    "pursuit",  # moving target
     "head_motion",  # static target while the participant moves their head
     "look_away",  # target hidden; participant looks off-screen in the cued direction
     "aoi",  # QLAB-style objects with a spoken cue (no point target)
     "instructions",  # instruction card (no target)
+    "head_check",  # centre dot while the head position is captured / re-checked (never a label)
     "break",
     "pause",
 }
 
-TARGET_PHASES = {"fixation", "saccade_center", "saccade_target", "pursuit", "head_motion"}
+TARGET_PHASES = {"fixation", "saccade_center", "saccade_target", "head_motion"}
 
 EVENT_TYPES = {
     "session_start",
@@ -100,11 +99,7 @@ EVENT_TYPES = {
     "segment_start",  # x/y = target position; data.kind, data.phase
     "sync_flash_on",
     "sync_flash_off",
-    "probe_on",  # data.letter
-    "probe_response",  # data.key, data.correct, data.rt_ms
-    "probe_missed",
-    "key",
-    "requeue",  # data.retry_of
+    "requeue",  # data.retry_of, data.reason
     "pause",  # data.reason
     "resume",
     "operator_mark_on",  # operator says the participant is not looking (child sessions)
@@ -117,7 +112,12 @@ EVENT_TYPES = {
     "visibility_change",
     "fullscreen_change",
     "qc_warning",
+    "head_reference",  # head pose captured after the first card (data: x, y, dist, yaw, pitch, roll, box)
+    "head_check",  # after a card or pause: data.ok, data.outcome (realigned / skipped), data.delta
     "capture_fallback",
 }
+
+# Written by schema 1.0 recorders (L/R attention probe, removed in 1.1); still accepted.
+LEGACY_EVENT_TYPES = {"probe_on", "probe_response", "probe_missed", "key"}
 
 REQUIRED_EVENTS = {"session_start", "session_end", "block_start", "block_end"}

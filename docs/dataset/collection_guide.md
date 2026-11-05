@@ -34,11 +34,14 @@ Use **Google Chrome** (or Edge). Safari and Firefox mostly work but are not test
 ## Running it
 
 ```bash
-uv run pogbench collect      # opens http://localhost:8765
+uv run pogbench collect      # opens the home page at http://localhost:8765
 ```
 
-1. **Participant** — code, age group, consent level, protocol (`adult_standard` ~7 min,
-   `child_friendly` ~4 min), device code (one per laptop, e.g. `shubham-mbp-m5`).
+The home page lists every recording with its checks and has two entry points: **Record**
+(the steps below) and **View** (the viewer described under "Afterwards").
+
+1. **Participant** — code, age group, consent level, protocol (`adult_standard` ~1 min,
+   `child_friendly` ~30 s, `quick_check` ~30 s test), device code (one per laptop, e.g. `shubham-mbp-m5`).
 2. **Screen** — hold a bank/ID card against the screen and match the outline (once per
    laptop, again if you change display scaling or browser zoom). Measure the camera's height
    above the picture.
@@ -46,11 +49,20 @@ uv run pogbench collect      # opens http://localhost:8765
    checkerboard photos for exact intrinsics (`Calibrate`).
 4. **Face check** — the recorder waits until the face is visible, centred, at the right
    distance, facing the screen, eyes open and big enough in the image, steadily for 1.5 s.
-   Hints say what to change. "Distance looks wrong?" lets you calibrate it once at 50 cm.
-5. **Record** — full screen. Keys: `Space` continue, `Esc` pause, `N` toggle "not looking"
-   (for children), `←`/`→` answer the L/R letter in the dot. The recorder pauses by itself
-   if the face disappears for 2 s or the window loses focus, and repeats targets that were
-   missed (eyes closed, face lost, wrong letter).
+   Blinking is fine (it pauses the timer, never restarts it). Hints say what to change. "Distance looks wrong?" lets you calibrate it once at 50 cm.
+5. **Record** — full screen, in one go: press `Space` once on the first card, then it runs by
+   itself with no breaks, easy to hard (big dots on a grid → dots anywhere → quick jumps →
+   small dots along the edges → head turns → find the named picture →
+   final check). Later cards stay up long enough to read, then disappear on their own. Every
+   dot is still; the participant only looks. Operator keys: `Esc` pause, `N` toggle "not
+   looking" (children), `Space` skips a card early.
+   **Head position:** right after the first card a centre dot shows for ~1.5 s while the
+   recorder notes where the head is. After every later card and every pause it checks again;
+   if the participant moved (people shift while reading), a "Move back to where you were"
+   screen with the camera preview and a dashed outline guides them back, and the dots
+   continue once they hold that position (after 10 s `Space` continues anyway). The recorder pauses by itself if the face disappears for 2 s
+   or the window loses focus, and repeats dots that were really missed (face gone or eyes
+   shut for most of the dot; an ordinary blink never repeats anything).
 6. **Done** — the summary shows frames, fps, dropped frames and any warnings. Errors mean
    the session must be re-recorded.
 
@@ -61,11 +73,9 @@ uv run pogbench validate data/raw            # all sessions
 uv run pogbench annotate data/raw            # landmarks, labels, crops → data/derived/
 ```
 
-Then check the recording by eye:
-
-```bash
-uv run pogbench view                          # http://localhost:8766 (or /viewer in the recorder)
-```
+Then check the recording by eye: **View** on the home page (or *Open in viewer* on the
+recorder's Done screen). Teammates who only browse data can run `uv run pogbench view
+[FOLDERS]` instead, a read-only copy of the viewer that cannot record.
 
 The viewer plays the frames at their real timestamps (`Space`, `←`/`→` one frame,
 `[`/`]` jump between target onsets). Next to the camera frame it draws the target on a map of
@@ -77,9 +87,10 @@ detection, blinks and events, and every event in the list is clickable.
 
 ## Children
 
-- Use `child_friendly`: animated star, sounds, no keyboard task, breaks with a face re-check.
-- The operator presses `Space` at instruction cards and holds `N` on/off when the child
-  looks away or is distracted — those frames are excluded from labels automatically.
+- Use `child_friendly`: about 30 seconds, bigger animated star, sounds, no breaks.
+- The operator reads the first card aloud, presses `Space` when
+  the child is ready, and toggles `N` when the child looks away or is distracted — those
+  frames are excluded from labels automatically. There are no more cards after that.
 - A parent may sit nearby, but out of the camera view if possible (the recorder tracks the
   largest face, and warns when it sees two).
 - Stop whenever the child wants to stop: `Esc` → `E` ends and saves what was recorded.

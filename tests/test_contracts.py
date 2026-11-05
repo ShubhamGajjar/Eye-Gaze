@@ -36,3 +36,10 @@ def test_minors_need_guardian_and_assent_and_never_public(age):
                                  share="public", obtained_by="op"))
     check_consent(p, Consent(recording=True, guardian_consent=True, child_assent=True,
                              share="private_kaggle", obtained_by="op"))
+
+
+def test_head_check_phase_is_never_a_label():
+    from pogbench.contracts.tables import EVENT_TYPES, PHASES, TARGET_PHASES
+
+    assert "head_check" in PHASES and "head_check" not in TARGET_PHASES
+    assert {"head_reference", "head_check"} <= EVENT_TYPES

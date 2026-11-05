@@ -8,12 +8,19 @@ Schedule layout::
 
     {"protocol": {...}, "screen": {...}, "defaults": {...}, "precheck": {...},
      "blocks": [{"index", "type", "name", "role", "background", "instructions",
-                 "requeue", "trials": [{"index", "segments": [...], "probe", ...}]}]}
+                 "requeue", "trials": [{"index", "segments": [...], "settle_ms", ...}]}]}
+
+Targets never move: every point target is a static dot that appears at a new place.
+
+Cards: the first instruction card of a session waits for Space (start when ready). Later
+cards wait for Space too, unless ``card_ms`` is set (defaults or per block): then they stay
+up at least that long, and longer if the text needs it (``read_wpm``), and the session
+continues by itself, so a protocol can run in one go. After every card the recorder checks
+that the head is back where it was at the start (``static/js/head.js``).
 
 Segment kinds (positions are 0–1 fractions of the stimulus area):
 
 * ``hold``  — static target at (x, y); ``shrink_ms`` = attention-grabbing shrink at onset
-* ``path``  — target moves along ``points`` at constant speed over ``duration_ms``
 * ``flash`` — full-screen white (sync); ``blank`` — background only
 * ``away``  — target hidden, an arrow cues where to look off-screen (``direction``)
 * ``aoi``   — objects from the trial's ``aois`` list; spoken cue at ``cue_at_ms``
@@ -47,7 +54,12 @@ class Defaults(_M):
     settle_ms: int = Field(500, ge=0)
     shrink_ms: int = Field(400, ge=0)
     margin: float = Field(0.06, ge=0, lt=0.4, description="Keep targets this far from edges")
-    pursuit_settle_ms: int = Field(400, ge=0)
+    card_ms: int | None = Field(
+        None, ge=500, description="Cards after the first: None = wait for Space; N = continue after N ms"
+    )
+    read_wpm: int = Field(
+        200, ge=60, le=600, description="Auto cards stay up at least 1.2 s + their words at this reading speed"
+    )
 
 
 class PrecheckThresholds(_M):
@@ -70,8 +82,13 @@ CHILD_PRECHECK = PrecheckThresholds(
 class _Block(_M):
     name: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     instructions: str | None = Field(None, description="None = default text; '' = no card")
+    card_ms: int | None = Field(None, ge=500, description="Overrides defaults.card_ms for this block")
     background: str | None = None
     role: Role | None = None
+
+
+class _PointBlock(_Block):
+    target_radius_mm: float | None = Field(None, gt=0, description="Overrides defaults.target_radius_mm")
 
 
 class SyncFlashBlock(_Block):
@@ -97,28 +114,16 @@ class PointsLayout(_M):
     points: list[Point]
 
 
-class FixationBlock(_Block):
+class FixationBlock(_PointBlock):
     type: Literal["fixation"]
     layout: GridLayout | RandomLayout | PointsLayout
     dwell_ms: int = Field(1500, ge=400)
     settle_ms: int | None = None
-    probe: bool = True
     shuffle: bool = True
     requeue: bool = True
 
 
-class PursuitBlock(_Block):
-    type: Literal["pursuit"]
-    path: Literal["perimeter", "lissajous", "raster", "spiral"]
-    speed_mm_s: float | list[float] = 80.0
-    laps: int = Field(1, ge=1, description="perimeter: laps (direction alternates)")
-    duration_ms: int | None = Field(None, description="lissajous/spiral: path duration")
-    rows: int = Field(4, ge=2, description="raster: number of horizontal sweeps")
-    turns: float = Field(3.0, gt=0, description="spiral: number of turns")
-    lead_in_ms: int = Field(1000, ge=0, description="static hold before the target moves")
-
-
-class SaccadeBlock(_Block):
+class SaccadeBlock(_PointBlock):
     type: Literal["saccade"]
     n_trials: int = Field(16, ge=1)
     center_ms: tuple[int, int] = (700, 1300)
@@ -133,15 +138,16 @@ class HeadStep(_M):
     duration_ms: int = Field(8000, ge=1000)
 
 
-class HeadMotionBlock(_Block):
+class HeadMotionBlock(_PointBlock):
     type: Literal["head_motion"]
     steps: list[HeadStep]
     targets: list[Point] = [(0.5, 0.5)]
 
 
-class LookAwayBlock(_Block):
+class LookAwayBlock(_PointBlock):
     type: Literal["look_away"]
     n_trials: int = Field(4, ge=1)
+    hold_ms: int = Field(1200, ge=300, description="dot shown before it disappears")
     away_ms: int = Field(2500, ge=500)
     return_ms: int = Field(1500, ge=500)
     directions: list[Literal["left", "right", "down", "up"]] = ["left", "right", "down", "up"]
@@ -162,7 +168,6 @@ Block = Annotated[
     SyncFlashBlock
     | BreakBlock
     | FixationBlock
-    | PursuitBlock
     | SaccadeBlock
     | HeadMotionBlock
     | LookAwayBlock
@@ -257,12 +262,9 @@ def parse_protocol(text: str, source: str = "<string>") -> Protocol:
 
 INSTRUCTIONS: dict[str, dict[str, str]] = {
     "adult": {
-        "sync_flash": "The screen will flash white twice. Just look at the screen.",
+        "sync_flash": "The screen will flash white. Just look at the screen.",
         "fixation": "Look at the centre of each dot as soon as it appears and keep your head "
-        "still. When a letter appears inside the dot, press ← for L or → for R.",
-        "fixation_noprobe": "Look at the centre of each dot as soon as it appears and keep "
-        "your head still.",
-        "pursuit": "Follow the dot with your eyes as it moves. Keep your head still.",
+        "still.",
         "saccade": "Look at the dot. When it jumps, look at its new place as quickly as you can.",
         "head_motion": "Keep your eyes on the dot while you move your head as described. "
         "Move slowly.",
@@ -276,8 +278,6 @@ INSTRUCTIONS: dict[str, dict[str, str]] = {
     "child": {
         "sync_flash": "Watch the screen — it's going to flash!",
         "fixation": "Watch the star! Every time it jumps, look right at it.",
-        "fixation_noprobe": "Watch the star! Every time it jumps, look right at it.",
-        "pursuit": "Follow the star with your eyes — don't let it get away!",
         "saccade": "Look at the star. When it jumps, find it as fast as you can!",
         "head_motion": "Keep looking at the star while you move your head like this.",
         "look_away": "When the star hides, look where the arrow points. Look back when you "
@@ -298,27 +298,6 @@ AOI_OBJECTS = [
 
 # --------------------------------------------------------------------------------------
 # Geometry helpers (all in normalized coordinates unless noted)
-
-
-def _to_mm(points: np.ndarray, screen: ScreenGeom) -> np.ndarray:
-    return np.asarray(points, dtype=np.float64) * [screen.width_mm, screen.height_mm]
-
-
-def polyline_length_mm(points: np.ndarray, screen: ScreenGeom) -> float:
-    p = _to_mm(points, screen)
-    return float(np.sum(np.linalg.norm(np.diff(p, axis=0), axis=1)))
-
-
-def _truncate_polyline(points: np.ndarray, screen: ScreenGeom, length_mm: float) -> np.ndarray:
-    p_mm = _to_mm(points, screen)
-    seg = np.linalg.norm(np.diff(p_mm, axis=0), axis=1)
-    cum = np.concatenate([[0.0], np.cumsum(seg)])
-    if length_mm >= cum[-1]:
-        return points
-    k = int(np.searchsorted(cum, length_mm))
-    frac = (length_mm - cum[k - 1]) / max(seg[k - 1], 1e-9)
-    end = points[k - 1] + frac * (points[k] - points[k - 1])
-    return np.vstack([points[:k], end])
 
 
 def jittered_points(n: int, margin: float, rng: np.random.Generator, aspect: float) -> np.ndarray:
@@ -344,33 +323,6 @@ def grid_points(cols: int, rows: int, margin: float) -> np.ndarray:
     return np.array([(x, y) for y in ys for x in xs])
 
 
-def pursuit_path(block: PursuitBlock, m: float, screen: ScreenGeom) -> np.ndarray:
-    if block.path == "perimeter":
-        loop = np.array([(m, m), (1 - m, m), (1 - m, 1 - m), (m, 1 - m), (m, m)])
-        laps = [loop if i % 2 == 0 else loop[::-1] for i in range(block.laps)]
-        return np.vstack([laps[0]] + [lap[1:] for lap in laps[1:]])
-    if block.path == "raster":
-        ys = np.linspace(m, 1 - m, block.rows)
-        pts: list[Point] = []
-        for i, y in enumerate(ys):
-            row = [(m, y), (1 - m, y)] if i % 2 == 0 else [(1 - m, y), (m, y)]
-            pts.extend(row)
-        return np.array(pts)
-    if block.path == "lissajous":
-        t = np.linspace(0, 2 * np.pi, 600)
-        a = 0.5 - m
-        one = np.stack([0.5 + a * np.sin(3 * t + np.pi / 2), 0.5 + a * np.sin(2 * t)], axis=1)
-        return one
-    # spiral, round in mm, from the centre outward
-    r_max = min(screen.width_mm, screen.height_mm) / 2 - m * min(screen.width_mm, screen.height_mm)
-    t = np.linspace(0, 1, 800)
-    theta = 2 * np.pi * block.turns * t
-    r = r_max * t
-    x = 0.5 + r * np.cos(theta) / screen.width_mm
-    y = 0.5 + r * np.sin(theta) / screen.height_mm
-    return np.stack([x, y], axis=1)
-
-
 def _ray_to_box(theta: float, m: float, screen: ScreenGeom) -> float:
     """Distance (mm) from the screen centre to the margin box along angle ``theta``."""
     hw = (0.5 - m) * screen.width_mm
@@ -383,15 +335,29 @@ def _ray_to_box(theta: float, m: float, screen: ScreenGeom) -> float:
 # Compilation
 
 
-def _hold(x: float, y: float, ms: int, shrink: int, phase: str = "fixation") -> dict:
-    return {"kind": "hold", "phase": phase, "x": round(float(x), 5), "y": round(float(y), 5),
-            "duration_ms": int(ms), "shrink_ms": int(shrink)}
+def _hold(x: float, y: float, ms: int, shrink: int, phase: str = "fixation",
+          radius_mm: float | None = None) -> dict:
+    seg = {"kind": "hold", "phase": phase, "x": round(float(x), 5), "y": round(float(y), 5),
+           "duration_ms": int(ms), "shrink_ms": int(shrink)}
+    if radius_mm is not None:
+        seg["radius_mm"] = float(radius_mm)
+    return seg
 
 
-def _instr(block: _Block, profile: str, key: str | None = None) -> str | None:
+def reading_ms(text: str, wpm: int) -> int:
+    """Time to take in a card: 1.2 s to look up and find the text, then its words at ``wpm``."""
+    return int(round((1200 + len(text.split()) * 60_000 / wpm) / 100) * 100)
+
+
+def _card_ms(text: str, auto_ms: int | None, wpm: int) -> int | None:
+    """None = wait for Space; else at least ``auto_ms`` and long enough to read ``text``."""
+    return None if auto_ms is None else max(auto_ms, reading_ms(text, wpm))
+
+
+def _instr(block: _Block, profile: str) -> str | None:
     if block.instructions is not None:
         return block.instructions or None
-    return INSTRUCTIONS[profile].get(key or getattr(block, "type", ""))
+    return INSTRUCTIONS[profile].get(getattr(block, "type", ""))
 
 
 def compile_protocol(
@@ -404,6 +370,7 @@ def compile_protocol(
     m = d.margin
     aspect = screen.width_css / screen.height_css
     blocks_out = []
+    first_card = True
 
     for bi, block in enumerate(protocol.blocks):
         trials: list[dict[str, Any]] = []
@@ -411,6 +378,7 @@ def compile_protocol(
             "index": bi, "type": block.type, "name": block.name, "role": block.role,
             "background": block.background or d.background, "requeue": False,
         }
+        dot_mm = getattr(block, "target_radius_mm", None)
 
         if isinstance(block, SyncFlashBlock):
             segs = [{"kind": "blank", "phase": "blank", "duration_ms": 600}]
@@ -437,45 +405,11 @@ def compile_protocol(
                 pts = pts[rng.permutation(len(pts))]
             settle = block.settle_ms if block.settle_ms is not None else d.settle_ms
             for x, y in pts:
-                trial: dict[str, Any] = {
-                    "segments": [_hold(x, y, block.dwell_ms, d.shrink_ms)],
-                    "settle_ms": settle,
-                }
-                if block.probe and protocol.profile == "adult":
-                    lo = settle + 150
-                    hi = max(lo, block.dwell_ms - 550)
-                    trial["probe"] = {
-                        "letter": str(rng.choice(["L", "R"])),
-                        "at_ms": int(rng.integers(lo, hi + 1)),
-                    }
-                trials.append(trial)
-            out["requeue"] = block.requeue
-            key = "fixation" if (block.probe and protocol.profile == "adult") else "fixation_noprobe"
-            out["instructions"] = _instr(block, protocol.profile, key)
-
-        elif isinstance(block, PursuitBlock):
-            speeds = block.speed_mm_s if isinstance(block.speed_mm_s, list) else [block.speed_mm_s]
-            base = pursuit_path(block, m, screen)
-            for si, speed in enumerate(speeds):
-                path = base if si % 2 == 0 else base[::-1]
-                if block.path in ("lissajous", "spiral") and block.duration_ms:
-                    want = speed * block.duration_ms / 1000
-                    if block.path == "lissajous":
-                        reps = math.ceil(want / polyline_length_mm(path, screen)) + 1
-                        path = np.vstack([path] + [path[1:]] * (reps - 1))
-                    path = _truncate_polyline(path, screen, want)
-                length = polyline_length_mm(path, screen)
-                dur = int(round(length / speed * 1000))
                 trials.append({
-                    "segments": [
-                        _hold(path[0][0], path[0][1], block.lead_in_ms, d.shrink_ms),
-                        {"kind": "path", "phase": "pursuit", "duration_ms": dur,
-                         "speed_mm_s": speed, "length_mm": round(length, 1),
-                         "points": np.round(path, 5).tolist()},
-                    ],
-                    # applies to the static lead-in; moving segments use pursuit_settle_ms
-                    "settle_ms": d.settle_ms,
+                    "segments": [_hold(x, y, block.dwell_ms, d.shrink_ms, radius_mm=dot_mm)],
+                    "settle_ms": settle,
                 })
+            out["requeue"] = block.requeue
             out["instructions"] = _instr(block, protocol.profile)
 
         elif isinstance(block, SaccadeBlock):
@@ -492,8 +426,8 @@ def compile_protocol(
                 c_ms = int(rng.integers(block.center_ms[0], block.center_ms[1] + 1))
                 trials.append({
                     "segments": [
-                        _hold(0.5, 0.5, c_ms, 0, "saccade_center"),
-                        _hold(x, y, block.target_ms, 0, "saccade_target"),
+                        _hold(0.5, 0.5, c_ms, 0, "saccade_center", dot_mm),
+                        _hold(x, y, block.target_ms, 0, "saccade_target", dot_mm),
                     ],
                     "settle_ms": d.settle_ms,
                 })
@@ -503,7 +437,7 @@ def compile_protocol(
             for si, step in enumerate(block.steps):
                 tx, ty = block.targets[si % len(block.targets)]
                 trials.append({
-                    "segments": [_hold(tx, ty, step.duration_ms, d.shrink_ms, "head_motion")],
+                    "segments": [_hold(tx, ty, step.duration_ms, d.shrink_ms, "head_motion", dot_mm)],
                     "settle_ms": d.settle_ms,
                     "instructions": step.text,
                 })
@@ -517,10 +451,10 @@ def compile_protocol(
                 a, b = starts[2 * ti], starts[2 * ti + 1]
                 trials.append({
                     "segments": [
-                        _hold(a[0], a[1], 1200, d.shrink_ms),
+                        _hold(a[0], a[1], block.hold_ms, d.shrink_ms, radius_mm=dot_mm),
                         {"kind": "away", "phase": "look_away", "direction": direction,
                          "duration_ms": block.away_ms},
-                        _hold(b[0], b[1], block.return_ms, d.shrink_ms),
+                        _hold(b[0], b[1], block.return_ms, d.shrink_ms, radius_mm=dot_mm),
                     ],
                     "settle_ms": d.settle_ms,
                 })
@@ -560,6 +494,20 @@ def compile_protocol(
 
         for ti, trial in enumerate(trials):
             trial["index"] = ti
+        # cards: the session's first card waits for Space, later ones may auto-continue,
+        # staying up long enough to read
+        auto = block.card_ms if block.card_ms is not None else d.card_ms
+        # no head check after a card that tells the participant to move their head
+        check = block.type != "head_motion"
+        if out.get("instructions"):
+            out["card_ms"] = None if first_card else _card_ms(out["instructions"], auto, d.read_wpm)
+            out["head_check"] = check or first_card
+            first_card = False
+        for trial in trials:
+            if trial.get("instructions"):
+                trial["card_ms"] = None if first_card else _card_ms(trial["instructions"], auto, d.read_wpm)
+                trial["head_check"] = check or first_card
+                first_card = False
         out["trials"] = trials
         out["duration_ms"] = sum(s["duration_ms"] for t in trials for s in t["segments"])
         blocks_out.append(out)
@@ -574,20 +522,37 @@ def compile_protocol(
                    "width_mm": round(screen.width_mm, 2), "height_mm": round(screen.height_mm, 2)},
         "defaults": d.model_dump(),
         "precheck": protocol.effective_precheck.model_dump(),
-        "probe_keys": {"L": ["ArrowLeft", "KeyL"], "R": ["ArrowRight", "KeyR"]},
         "blocks": blocks_out,
     }
     schedule["estimated_duration_ms"] = estimate_duration_ms(schedule)
     return schedule
 
 
+SPACE_CARD_MS = 4_000  # rough reading time for a card that waits for Space
+BREAK_MS = 30_000
+HEAD_REFERENCE_MS = 1_400  # centre dot after the first card while the head position is captured
+HEAD_CHECK_MS = 800  # centre dot after each later card (more if the participant must move back)
+
+
 def estimate_duration_ms(schedule: dict[str, Any]) -> int:
-    """Stimulus time plus rough allowances for instruction cards (5 s) and breaks (30 s)."""
-    total = 0
+    """Stimulus time plus cards (exact when they auto-continue), head checks and breaks."""
+    total, n_cards = 0, 0
     for b in schedule["blocks"]:
         total += b["duration_ms"]
-        total += 30_000 if b["type"] == "break" else 5_000 if b.get("instructions") else 0
-        total += sum(4_000 for t in b["trials"] if t.get("instructions"))
+        if b["type"] == "head_motion":
+            total += HEAD_CHECK_MS  # head re-centred after the head-motion block
+        if b["type"] == "break":
+            total += BREAK_MS
+            items = [t for t in b["trials"] if t.get("instructions")]
+        else:
+            items = ([b] if b.get("instructions") else []) + [t for t in b["trials"] if t.get("instructions")]
+        for item in items:
+            total += item["card_ms"] if item.get("card_ms") is not None else SPACE_CARD_MS
+            if n_cards == 0:
+                total += HEAD_REFERENCE_MS
+            elif item.get("head_check", True):
+                total += HEAD_CHECK_MS
+            n_cards += 1
     return int(total)
 
 
@@ -603,6 +568,7 @@ def summarize(protocol: Protocol, screen: ScreenGeom = REFERENCE_SCREEN) -> dict
         "profile": protocol.profile,
         "description": protocol.description.strip(),
         "estimated_minutes": round(sched["estimated_duration_ms"] / 60000, 1),
+        "estimated_seconds": round(sched["estimated_duration_ms"] / 1000),
         "blocks": [f"{b['name']} ({b['type']}, {len(b['trials'])} trials)" for b in sched["blocks"]],
         "precheck": protocol.effective_precheck.model_dump(),
         "defaults": protocol.defaults.model_dump(),
@@ -613,21 +579,8 @@ def summarize(protocol: Protocol, screen: ScreenGeom = REFERENCE_SCREEN) -> dict
 # Reference playback (mirrors static/js/player.js; used by the simulator and tests)
 
 
-def segment_position(seg: dict[str, Any], t_ms: float, aspect: float) -> tuple[float, float] | None:
-    """Target position (normalized) ``t_ms`` into a segment, or None if no point target.
-
-    ``aspect`` = stimulus width / height. Paths run at constant speed in screen space, so arc
-    length is measured with x scaled by the aspect ratio — exactly what the browser does in px.
-    """
+def segment_position(seg: dict[str, Any]) -> tuple[float, float] | None:
+    """Target position (normalized) during a segment, or None if it shows no point target."""
     if seg["kind"] == "hold":
         return seg["x"], seg["y"]
-    if seg["kind"] == "path":
-        pts = np.asarray(seg["points"], dtype=np.float64)
-        lengths = np.linalg.norm(np.diff(pts * [aspect, 1.0], axis=0), axis=1)
-        cum = np.concatenate([[0.0], np.cumsum(lengths)])
-        s = min(max(t_ms / seg["duration_ms"], 0.0), 1.0) * cum[-1]
-        k = int(min(max(np.searchsorted(cum, s), 1), len(pts) - 1))
-        f = (s - cum[k - 1]) / max(lengths[k - 1], 1e-12)
-        p = pts[k - 1] + f * (pts[k] - pts[k - 1])
-        return float(p[0]), float(p[1])
     return None

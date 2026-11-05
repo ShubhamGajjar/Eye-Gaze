@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eye-Gaze</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Eye-Gaze <span class="muted">dataset</span> <span id="version" class="muted"></span></div>
+    <nav class="nav" aria-label="Main">
+      <a href="/" aria-current="page">Home</a>
+      <a href="/record">Record</a>
+      <a href="/viewer/">View</a>
+    </nav>
+  </header>
+
+  <main class="home">
+    <p id="home-error" class="error" role="alert"></p>
+    <div id="live-banner" class="banner hidden" role="status"></div>
+
+    <div class="home-actions">
+      <section class="action-card" aria-labelledby="record-title">
+        <h2 id="record-title">Record a session</h2>
+        <p class="muted">Participant, screen size, camera and face check, then still dots appear
+          around the screen while the webcam records.</p>
+        <ul id="protocol-list" class="proto-list" aria-label="Protocols"></ul>
+        <div class="actions">
+          <a class="button primary" href="/record">Start recording</a>
+        </div>
+        <p class="small muted">New laptop or changed something? Run <strong>quick_check</strong> first.</p>
+      </section>
+
+      <section class="action-card" aria-labelledby="view-title">
+        <h2 id="view-title">View recordings</h2>
+        <p class="muted">Play any session frame by frame with the target, eye landmarks, the
+          estimated gaze dot and every per-frame metric.</p>
+        <p id="view-count" class="big-stat">—</p>
+        <div id="latest" class="latest hidden"></div>
+        <div class="actions">
+          <a class="button primary" href="/viewer/">Open viewer</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="view recordings" aria-labelledby="rec-title">
+      <div class="section-head">
+        <h2 id="rec-title">Recordings</h2>
+        <span id="data-dir" class="small muted"></span>
+      </div>
+      <div id="annotate-hint" class="note hidden"></div>
+      <div class="table-wrap">
+        <table class="sessions">
+          <thead>
+            <tr>
+              <th scope="col">Participant</th>
+              <th scope="col">Recorded</th>
+              <th scope="col">Protocol</th>
+              <th scope="col" class="num">Length</th>
+              <th scope="col" class="num">Frames</th>
+              <th scope="col">Status</th>
+              <th scope="col">Checks</th>
+              <th scope="col">Annotated</th>
+              <th scope="col"><span class="sr-only">Open</span></th>
+            </tr>
+          </thead>
+          <tbody id="session-rows"></tbody>
+        </table>
+      </div>
+      <p id="empty" class="empty hidden">No recordings yet. Start with <a href="/record?protocol=quick_check">quick_check</a> — about 30 seconds.</p>
+    </section>
+
+    <p id="status" class="small muted status-line"></p>
+  </main>
+
+  <script type="module" src="/static/js/home.js"></script>
+</body>
+</html>

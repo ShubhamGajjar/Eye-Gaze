@@ -12,7 +12,7 @@ const EYE = {
   r: { outer: 0, inner: 1, top: 2, bottom: 3, iris: 4, ring: [5, 6, 7, 8] },
   l: { outer: 9, inner: 10, top: 11, bottom: 12, iris: 13, ring: [14, 15, 16, 17] },
 };
-const COLOURED = new Set(['label_valid', 'label_valid_face', 'face_found', 'attention_ok', 'target_visible', 'on_screen', 'qc_face_ok']);
+const COLOURED = new Set(['label_valid', 'label_valid_face', 'face_found', 'target_visible', 'on_screen', 'qc_face_ok']);
 const GROUPS = [
   ['Frame', /^(frame_idx|t_ms|file|has_crops)$/],
   ['Target & label', /^(phase|block|trial|segment|target_|t_since|label_|attention|trial_aborted|paused|operator|on_screen|offscreen|aoi_)/],
@@ -47,6 +47,8 @@ const fmtS = (ms) => `${(ms / 1000).toFixed(3)} s`;
 // Loading
 
 async function init() {
+  // Inside `pogbench collect` there is a home page; the standalone `pogbench view` has none.
+  fetch('/api/info').then((r) => { if (r.ok) $('#home-link').classList.remove('hidden'); }).catch(() => {});
   wireControls();
   $('#seek-legend').innerHTML = legendHtml();
   const sessions = await getJSON(`${API}/sessions`);

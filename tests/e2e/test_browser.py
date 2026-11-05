@@ -2,7 +2,7 @@
 
 Opt-in:  uv sync --group e2e  then  uv run pytest -m browser
 Uses the installed Google Chrome (no browser download). The fake camera shows a test
-pattern, not a face, so the run uses ?auto=1 (face check skipped, probes answered).
+pattern, not a face, so the run uses ?auto=1 (face check skipped, cards auto-continue).
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ def test_quick_check_records_a_valid_session(server):
         page = browser.new_page(viewport={"width": 1512, "height": 982})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(f"{url}/?auto=1&protocol=quick_check")
+        page.goto(f"{url}/record?auto=1&protocol=quick_check")
         page.wait_for_function("window.__pogbench && window.__pogbench.result", timeout=120_000)
         result = page.evaluate("JSON.stringify(window.__pogbench.result)")
         browser.close()

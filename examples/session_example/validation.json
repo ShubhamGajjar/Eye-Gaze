@@ -5,15 +5,14 @@
   "stats": {
     "participant": "EXAMPLE",
     "protocol": "quick_check",
-    "frames": 230,
-    "duration_s": 19.1,
-    "effective_fps": 12.02,
+    "frames": 309,
+    "duration_s": 25.6,
+    "effective_fps": 12.03,
     "dropped_frames_est": 0,
     "resolution": "160x120",
     "timestamp_source": "rvfc_captureTime",
-    "size_mb": 0.6,
-    "stimulus_refresh_hz": 60.0,
-    "probe_accuracy": 1.0
+    "size_mb": 0.7,
+    "stimulus_refresh_hz": 60.0
   },
   "ok": true
 }

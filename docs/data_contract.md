@@ -3,7 +3,7 @@
 Every recording — from our recorder, the simulator, or a converted public dataset — is one
 folder with exactly this layout. `pogbench validate <folder>` checks all of it. The pydantic
 models in `src/pogbench/contracts/` are the source of truth; this page explains them.
-Schema version: **1.0** (`meta.json: schema_version`).
+Schema version: **1.1** (`meta.json: schema_version`).
 
 ```
 data/raw/<session_id>/
@@ -12,7 +12,7 @@ data/raw/<session_id>/
   frames/          000000.jpg, 000001.jpg, ... raw camera frames (never mirrored)
   frames.csv       one row per saved frame, with its capture timestamp
   stimulus.csv     one row per display refresh: what target was drawn where
-  events.csv       onsets, probes, key presses, cues, pauses, ...
+  events.csv       onsets, cues, operator keys, pauses, ...
   live_qc.csv      browser face tracking during recording (~10 Hz), optional
   aois.json        object layouts of the AOI trials
   validation.json  written by `pogbench validate`
@@ -52,7 +52,7 @@ data/raw/<session_id>/
 | `protocol` | `name`, `version`, `profile` (adult / child), `seed`, `schedule_sha256` |
 | `precheck` | face-alignment gate result: distance, iris px, head pose, lighting, warnings |
 | `environment` | `lighting`, `location`, `notes` |
-| `stats` | frames, duration, effective fps, estimated dropped frames, probes, re-queues, pauses |
+| `stats` | frames, duration, effective fps, estimated dropped frames, re-queues, pauses |
 
 ## frames.csv
 
@@ -63,25 +63,30 @@ frames; the validator estimates drops from gaps in `t_ms`.
 
 ## stimulus.csv
 
-`t_ms, block, trial, segment, phase, visible, x_norm, y_norm, x_px, y_px, radius_px, probe, info`
+`t_ms, block, trial, segment, phase, visible, x_norm, y_norm, x_px, y_px, radius_px, info`
 
 One row per display refresh during trials, plus a `visible = 0` row whenever an instruction
-card, break or pause starts (so a target never "carries over" a card). `phase` is one of
-`flash, blank, fixation, saccade_center, saccade_target, pursuit, head_motion, look_away, aoi,
-instructions, break, pause`. `info` holds the look-away direction or the cued AOI id.
+card, break or pause starts (so a target never "carries over" a card). Point targets are
+static: within one segment the position never changes. `phase` is one of
+`flash, blank, fixation, saccade_center, saccade_target, head_motion, look_away, aoi,
+instructions, head_check, break, pause`. `head_check` is the centre dot shown while the head
+position is captured or re-checked after a card; it is never a gaze label. `info` holds the look-away direction or the cued AOI id.
 
 ## events.csv
 
 `t_ms, event, block, trial, x_norm, y_norm, x_px, y_px, aoi, condition, data`
 
 `data` is a JSON object. Event types (`pogbench.contracts.tables.EVENT_TYPES`):
-`session_start/end/abort`, `block_start/end`, `instructions_on/off`, `trial_start/end`
+`session_start/end/abort`, `block_start/end`, `instructions_on/off` (`data.auto_ms` when the
+card continued by itself), `trial_start/end`
 (`data.aborted` when a pause interrupted it; `data.retry_of` for repeated trials),
-`segment_start` (x/y = target), `sync_flash_on/off`, `probe_on`, `probe_response`
-(`data.correct`, `data.rt_ms`), `probe_missed`, `key`, `requeue`, `pause` (`data.reason`),
+`segment_start` (x/y = target), `sync_flash_on/off`, `requeue` (`data.reason`), `pause` (`data.reason`),
 `resume`, `operator_mark_on/off` (child "not looking"), `aoi_layout`, `cue_on`,
 `cue_spoken`, `sound`, `viewport_change`, `visibility_change`, `fullscreen_change`,
-`qc_warning`, `capture_fallback`.
+`qc_warning`, `capture_fallback`, `head_reference` (head pose captured after the first card:
+face offset `x`/`y`, `dist` mm, `yaw`/`pitch`/`roll`, face box), `head_check` (after the head-motion block and after each
+later card or pause: `data.ok`, `data.outcome` = realigned / skipped / interrupted,
+`data.delta`, `data.waited_ms`).
 
 ## What the validator checks
 
@@ -92,7 +97,7 @@ the recorded frames, targets off screen, missing session/block events.
 
 Warnings: unfinished or aborted session, not full screen, screen size not measured, camera
 effects not confirmed, fps < 80 % of nominal, > 5 % drops, gaps > 500 ms, no sync flash,
-schedule hash mismatch, face OK in < 70 % of live checks, < 80 % probes correct.
+schedule hash mismatch, face OK in < 70 % of live checks.
 
 ## Derived outputs (`pogbench annotate`)
 
@@ -105,3 +110,11 @@ datacard (`src/pogbench/export/kaggle.py`).
 Adding a column or event type is backwards compatible. Renaming or removing anything bumps
 `SCHEMA_VERSION`, needs the whole team's agreement, and updates this page, the validator and
 the tests in the same change.
+
+History:
+
+- **1.1** — targets are static dots only and participants press no keys. Removed the
+  `pursuit` phase, the `stimulus.csv: probe` column, the events `probe_on`, `probe_response`,
+  `probe_missed`, `key`, and `stats.probes_total/probes_correct`. 1.0 sessions still load and
+  validate; their pursuit frames are simply not labelled.
+- **1.0** — first version.

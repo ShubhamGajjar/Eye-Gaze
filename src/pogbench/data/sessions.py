@@ -16,7 +16,7 @@ from pogbench.contracts import SessionMeta
 
 _DTYPES = {
     "events": {"event": "str", "aoi": "str", "condition": "str", "data": "str"},
-    "stimulus": {"phase": "str", "probe": "str", "info": "str"},
+    "stimulus": {"phase": "str", "info": "str"},
 }
 
 
@@ -25,7 +25,7 @@ def _read(root: Path, table: str) -> pd.DataFrame:
     if not path.is_file():
         return pd.DataFrame()
     df = pd.read_csv(path, dtype=_DTYPES.get(table))
-    for col in ("aoi", "condition", "probe", "info", "data"):
+    for col in ("aoi", "condition", "info", "data"):
         if col in df:
             df[col] = df[col].fillna("")
     return df

@@ -2,9 +2,9 @@
   "schema": "pogbench.schedule/1",
   "protocol": {
     "name": "quick_check",
-    "version": 1,
+    "version": 3,
     "profile": "adult",
-    "description": "One sync flash, 5 probed fixations, one fast lap of the screen edges, sync flash.",
+    "description": "About 30 seconds in one go: a 3\u00d73 dot grid, quick jumps, small dots at the edges, one named picture, a 4-dot final check.\n",
     "seed": 7
   },
   "screen": {
@@ -20,7 +20,8 @@
     "settle_ms": 500,
     "shrink_ms": 400,
     "margin": 0.06,
-    "pursuit_settle_ms": 400
+    "card_ms": 2500,
+    "read_wpm": 200
   },
   "precheck": {
     "distance_mm": [
@@ -35,16 +36,6 @@
     "max_blink": 0.5,
     "stable_ms": 1500
   },
-  "probe_keys": {
-    "L": [
-      "ArrowLeft",
-      "KeyL"
-    ],
-    "R": [
-      "ArrowRight",
-      "KeyR"
-    ]
-  },
   "blocks": [
     {
       "index": 0,
@@ -53,7 +44,9 @@
       "role": null,
       "background": "#404040",
       "requeue": false,
-      "instructions": "The screen will flash white twice. Just look at the screen.",
+      "instructions": "Quick 30-second test. Look at the centre of each dot until it disappears.",
+      "card_ms": null,
+      "head_check": true,
       "trials": [
         {
           "segments": [
@@ -81,29 +74,109 @@
     {
       "index": 1,
       "type": "fixation",
-      "name": "fixation_5pt",
+      "name": "calibration_9pt",
       "role": "calibration",
       "background": "#404040",
       "requeue": true,
-      "instructions": "Look at the centre of each dot as soon as it appears and keep your head still. When a letter appears inside the dot, press \u2190 for L or \u2192 for R.",
+      "instructions": null,
       "trials": [
         {
           "segments": [
             {
               "kind": "hold",
               "phase": "fixation",
-              "x": 0.8,
-              "y": 0.2,
-              "duration_ms": 1200,
+              "x": 0.94,
+              "y": 0.94,
+              "duration_ms": 900,
               "shrink_ms": 400
             }
           ],
           "settle_ms": 500,
-          "probe": {
-            "letter": "R",
-            "at_ms": 650
-          },
           "index": 0
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.06,
+              "y": 0.06,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 1
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.5,
+              "y": 0.94,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 2
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.5,
+              "y": 0.06,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 3
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.06,
+              "y": 0.5,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 4
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.06,
+              "y": 0.94,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 5
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.94,
+              "y": 0.06,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 6
         },
         {
           "segments": [
@@ -112,15 +185,145 @@
               "phase": "fixation",
               "x": 0.5,
               "y": 0.5,
-              "duration_ms": 1200,
+              "duration_ms": 900,
               "shrink_ms": 400
             }
           ],
           "settle_ms": 500,
-          "probe": {
-            "letter": "R",
-            "at_ms": 650
-          },
+          "index": 7
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.94,
+              "y": 0.5,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 8
+        }
+      ],
+      "duration_ms": 8100
+    },
+    {
+      "index": 2,
+      "type": "saccade",
+      "name": "saccades",
+      "role": "train",
+      "background": "#404040",
+      "requeue": false,
+      "instructions": null,
+      "trials": [
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "saccade_center",
+              "x": 0.5,
+              "y": 0.5,
+              "duration_ms": 599,
+              "shrink_ms": 0
+            },
+            {
+              "kind": "hold",
+              "phase": "saccade_target",
+              "x": 0.37945,
+              "y": 0.73207,
+              "duration_ms": 800,
+              "shrink_ms": 0
+            }
+          ],
+          "settle_ms": 500,
+          "index": 0
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "saccade_center",
+              "x": 0.5,
+              "y": 0.5,
+              "duration_ms": 489,
+              "shrink_ms": 0
+            },
+            {
+              "kind": "hold",
+              "phase": "saccade_target",
+              "x": 0.49956,
+              "y": 0.79777,
+              "duration_ms": 800,
+              "shrink_ms": 0
+            }
+          ],
+          "settle_ms": 500,
+          "index": 1
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "saccade_center",
+              "x": 0.5,
+              "y": 0.5,
+              "duration_ms": 540,
+              "shrink_ms": 0
+            },
+            {
+              "kind": "hold",
+              "phase": "saccade_target",
+              "x": 0.55756,
+              "y": 0.14961,
+              "duration_ms": 800,
+              "shrink_ms": 0
+            }
+          ],
+          "settle_ms": 500,
+          "index": 2
+        }
+      ],
+      "duration_ms": 4028
+    },
+    {
+      "index": 3,
+      "type": "fixation",
+      "name": "small_edge_points",
+      "role": "train",
+      "background": "#404040",
+      "requeue": true,
+      "instructions": null,
+      "trials": [
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.94,
+              "y": 0.5,
+              "duration_ms": 1000,
+              "shrink_ms": 400,
+              "radius_mm": 2.5
+            }
+          ],
+          "settle_ms": 500,
+          "index": 0
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.3,
+              "y": 0.06,
+              "duration_ms": 1000,
+              "shrink_ms": 400,
+              "radius_mm": 2.5
+            }
+          ],
+          "settle_ms": 500,
           "index": 1
         },
         {
@@ -128,17 +331,119 @@
             {
               "kind": "hold",
               "phase": "fixation",
-              "x": 0.8,
-              "y": 0.8,
-              "duration_ms": 1200,
+              "x": 0.7,
+              "y": 0.94,
+              "duration_ms": 1000,
+              "shrink_ms": 400,
+              "radius_mm": 2.5
+            }
+          ],
+          "settle_ms": 500,
+          "index": 2
+        }
+      ],
+      "duration_ms": 3000
+    },
+    {
+      "index": 4,
+      "type": "aoi",
+      "name": "aoi_cued",
+      "role": null,
+      "background": "#404040",
+      "requeue": false,
+      "instructions": null,
+      "trials": [
+        {
+          "segments": [
+            {
+              "kind": "aoi",
+              "phase": "aoi",
+              "duration_ms": 2400,
+              "cue_at_ms": 600
+            }
+          ],
+          "aois": [
+            {
+              "id": "star",
+              "shape": "star",
+              "color": "#f5c542",
+              "word": "star",
+              "x_norm": 0.25,
+              "y_norm": 0.5,
+              "w_norm": 0.1819,
+              "h_norm": 0.28
+            },
+            {
+              "id": "gem",
+              "shape": "diamond",
+              "color": "#8e4ec6",
+              "word": "gem",
+              "x_norm": 0.75,
+              "y_norm": 0.5,
+              "w_norm": 0.1819,
+              "h_norm": 0.28
+            }
+          ],
+          "cue": {
+            "aoi": "gem",
+            "text": "Look at the gem."
+          },
+          "condition": "learning",
+          "settle_ms": 500,
+          "index": 0
+        }
+      ],
+      "duration_ms": 2400
+    },
+    {
+      "index": 5,
+      "type": "fixation",
+      "name": "validation_4pt",
+      "role": "validation",
+      "background": "#404040",
+      "requeue": true,
+      "instructions": null,
+      "trials": [
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.25,
+              "y": 0.25,
+              "duration_ms": 900,
               "shrink_ms": 400
             }
           ],
           "settle_ms": 500,
-          "probe": {
-            "letter": "R",
-            "at_ms": 650
-          },
+          "index": 0
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.75,
+              "y": 0.25,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
+          "index": 1
+        },
+        {
+          "segments": [
+            {
+              "kind": "hold",
+              "phase": "fixation",
+              "x": 0.25,
+              "y": 0.75,
+              "duration_ms": 900,
+              "shrink_ms": 400
+            }
+          ],
+          "settle_ms": 500,
           "index": 2
         },
         {
@@ -146,103 +451,26 @@
             {
               "kind": "hold",
               "phase": "fixation",
-              "x": 0.2,
-              "y": 0.2,
-              "duration_ms": 1200,
+              "x": 0.75,
+              "y": 0.75,
+              "duration_ms": 900,
               "shrink_ms": 400
             }
           ],
           "settle_ms": 500,
-          "probe": {
-            "letter": "L",
-            "at_ms": 650
-          },
           "index": 3
-        },
-        {
-          "segments": [
-            {
-              "kind": "hold",
-              "phase": "fixation",
-              "x": 0.2,
-              "y": 0.8,
-              "duration_ms": 1200,
-              "shrink_ms": 400
-            }
-          ],
-          "settle_ms": 500,
-          "probe": {
-            "letter": "L",
-            "at_ms": 650
-          },
-          "index": 4
         }
       ],
-      "duration_ms": 6000
+      "duration_ms": 3600
     },
     {
-      "index": 2,
-      "type": "pursuit",
-      "name": "pursuit_perimeter",
-      "role": "train",
-      "background": "#404040",
-      "requeue": false,
-      "instructions": "Follow the dot with your eyes as it moves. Keep your head still.",
-      "trials": [
-        {
-          "segments": [
-            {
-              "kind": "hold",
-              "phase": "fixation",
-              "x": 0.06,
-              "y": 0.06,
-              "duration_ms": 600,
-              "shrink_ms": 400
-            },
-            {
-              "kind": "path",
-              "phase": "pursuit",
-              "duration_ms": 4389,
-              "speed_mm_s": 200.0,
-              "length_mm": 877.9,
-              "points": [
-                [
-                  0.06,
-                  0.06
-                ],
-                [
-                  0.94,
-                  0.06
-                ],
-                [
-                  0.94,
-                  0.94
-                ],
-                [
-                  0.06,
-                  0.94
-                ],
-                [
-                  0.06,
-                  0.06
-                ]
-              ]
-            }
-          ],
-          "settle_ms": 500,
-          "index": 0
-        }
-      ],
-      "duration_ms": 4989
-    },
-    {
-      "index": 3,
+      "index": 6,
       "type": "sync_flash",
       "name": "sync_end",
       "role": null,
       "background": "#404040",
       "requeue": false,
-      "instructions": "The screen will flash white twice. Just look at the screen.",
+      "instructions": null,
       "trials": [
         {
           "segments": [
@@ -268,5 +496,5 @@
       "duration_ms": 1450
     }
   ],
-  "estimated_duration_ms": 33889
+  "estimated_duration_ms": 29428
 }

@@ -5,6 +5,12 @@ ones. The code is `src/pogbench/metrics/psycho.py` (behavioural, per AOI trial) 
 `src/pogbench/metrics/cv.py` (spatial); thresholds live in `configs/metrics/*.yaml` and are
 printed in every report under "Demonstration choices".
 
+## Anchor events in our recordings
+
+`events.csv` offers `segment_start` (target onsets, saccade jumps), `cue_on` / `cue_spoken`
+(spoken AOI cues) and `sync_flash_on`. Targets are static dots only (no smooth pursuit), so lag /
+time-shift measures use dot onsets.
+
 ## How a metric is defined
 
 Each metric needs all of these, written down before anyone looks at test results:

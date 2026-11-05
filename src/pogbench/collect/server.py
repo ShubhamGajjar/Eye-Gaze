@@ -120,11 +120,16 @@ def create_app(paths: Paths) -> FastAPI:
         return response
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    mount_viewer(app, paths)  # /viewer: browse recordings without a second server
+    # One app: / = home page, /record = recorder, /viewer = session viewer.
+    mount_viewer(app, paths)
 
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+    def home() -> FileResponse:
+        return FileResponse(STATIC_DIR / "home.html")
+
+    @app.get("/record", include_in_schema=False)
+    def record() -> FileResponse:
+        return FileResponse(STATIC_DIR / "record.html")
 
     @app.get("/api/info")
     def info() -> dict[str, Any]:
@@ -312,5 +317,5 @@ def serve(paths: Paths, host: str = "127.0.0.1", port: int = 8765, open_browser:
     url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
     if open_browser:
         threading.Timer(1.2, webbrowser.open, args=(url,)).start()
-    print(f"pogbench recorder → {url}   (data: {paths.data})   Ctrl+C to stop")
+    print(f"pogbench → {url}   (home · record · view; data: {paths.data})   Ctrl+C to stop")
     uvicorn.run(create_app(paths), host=host, port=port, log_level="warning")

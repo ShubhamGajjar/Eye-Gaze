@@ -41,8 +41,12 @@ def test_protocols_and_info(paths):
     names = {p["name"] for p in client.get("/api/protocols").json()}
     assert {"adult_standard", "child_friendly", "quick_check"} <= names
     assert client.get("/api/info").json()["data_dir"] == str(paths.data)
-    assert client.get("/").status_code == 200
-    assert client.get("/static/js/main.js").status_code == 200
+    home = client.get("/")
+    assert home.status_code == 200 and 'href="/record"' in home.text and 'href="/viewer/"' in home.text
+    record = client.get("/record")
+    assert record.status_code == 200 and 'id="setup-form"' in record.text
+    for asset in ("main.js", "home.js"):
+        assert client.get(f"/static/js/{asset}").status_code == 200
 
 
 def test_device_profile_roundtrip_and_id_validation(paths):
@@ -74,7 +78,7 @@ def test_full_recording_over_websocket(paths):
         ]}))
         ws.send_text(json.dumps({"type": "stimulus", "rows": [
             {"t_ms": t0 + 2 + k * 16.7, "block": 1, "trial": 0, "segment": 0, "phase": "fixation", "visible": 1,
-             "x_norm": 0.5, "y_norm": 0.5, "x_px": 756, "y_px": 491, "radius_px": 20, "probe": "", "info": ""}
+             "x_norm": 0.5, "y_norm": 0.5, "x_px": 756, "y_px": 491, "radius_px": 20, "info": ""}
             for k in range(60)
         ]}))
         for i in range(40):

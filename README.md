@@ -16,19 +16,19 @@ Needs [uv](https://docs.astral.sh/uv/) and Google Chrome.
 uv sync                          # creates .venv with Python 3.12 and all dependencies
 uv run pogbench doctor           # checks OS, hardware, browser, disk, assets
 uv run pogbench fetch-assets     # face tracker for offline use (once)
-uv run pogbench collect          # opens the recorder at http://localhost:8765
+uv run pogbench collect          # opens the app at http://localhost:8765: Record or View
 ```
 
-Record the 20-second `quick_check` protocol first, then a real session (`adult_standard` or
-`child_friendly`). Read [the recording guide](docs/dataset/collection_guide.md) before
-recording anyone.
+Everything runs from that one home page: **Record** a session, **View** any recording frame by
+frame, and see every recording with its checks. Record the 30-second `quick_check` protocol
+first, then a real session (`adult_standard` ~1 min or `child_friendly` ~30 s, each in one
+go). Read [the recording guide](docs/dataset/collection_guide.md) before recording anyone.
 
 ## After recording
 
 ```bash
 uv run pogbench validate data/raw                 # contract checks for every session
 uv run pogbench annotate data/raw                 # landmarks, head pose, gaze labels, crops
-uv run pogbench view                              # play recordings frame by frame with all metrics
 uv run pogbench export kaggle data/raw --out data/exports/v1 \
     --owner <kaggle-user> --slug webcam-gaze-cs5330   # consent-filtered, private by default
 ```

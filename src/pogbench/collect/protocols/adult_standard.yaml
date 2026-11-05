@@ -1,11 +1,14 @@
-# Standard adult session, ~8 minutes. Blocks follow docs/PLAN.md ("Recording blocks").
+# Standard adult session: about 1 minute, in one go. One card to start, then levels from
+# easy to hard with no breaks and no key presses. Later cards stay up long enough to read
+# and continue by themselves; after each one the recorder checks the head is back where it
+# was at the start. Every dot is still: it appears, stays, and the next one appears elsewhere.
 name: adult_standard
-version: 1
+version: 3
 profile: adult
 description: >
-  Sync flash, 9-point calibration, 36 random fixations with L/R attention probes, smooth
-  pursuit (edges, Lissajous, raster), saccade jumps, head-motion, look-away, QLAB-style AOI
-  cues, closing 5-point validation, sync flash. Two breaks.
+  About 1 minute in one go, easy to hard: big dots on a 3×3 grid, dots anywhere, quick
+  jumps from the centre, small dots along the edges, head turns while watching a dot,
+  finding a named picture, and a 5-dot final check.
 
 defaults:
   background: "#404040"
@@ -13,74 +16,76 @@ defaults:
   settle_ms: 500        # target position is a valid label only this long after onset
   shrink_ms: 400        # onset animation that pulls the eyes onto the exact centre
   margin: 0.06
+  card_ms: 2500         # cards after the first continue by themselves (longer if the text needs it)
+  read_wpm: 200         # reading speed used for that
 
 blocks:
-  - {type: sync_flash, name: sync_start}
+  - type: sync_flash
+    name: sync_start
+    flashes: 1
+    instructions: >
+      About one minute. Look at the centre of each dot until it disappears, and follow it
+      quickly when it jumps. Keep your head still unless asked.
 
+  # Level 1: big dots on a grid (corners, edge centres, centre)
   - type: fixation
     name: calibration_9pt
     role: calibration
     layout: {grid: [3, 3]}
-    dwell_ms: 1800
+    dwell_ms: 1000
+    target_radius_mm: 5.0
+    instructions: ""
 
+  # Level 2: dots anywhere on the screen
   - type: fixation
     name: random_points
     role: train
-    layout: {random: 36}
-    dwell_ms: 1500
+    layout: {random: 8}
+    dwell_ms: 1000
+    instructions: ""
 
-  - {type: break, name: break_1}
-
-  - type: pursuit
-    name: pursuit_perimeter     # the target travels along each side of the screen
-    role: train
-    path: perimeter
-    speed_mm_s: [70, 140]
-
-  - type: pursuit
-    name: pursuit_lissajous
-    role: train
-    path: lissajous
-    speed_mm_s: 80
-    duration_ms: 20000
-
-  - type: pursuit
-    name: pursuit_raster
-    role: train
-    path: raster
-    rows: 5
-    speed_mm_s: 120
-
+  # Level 3: quick jumps out from the centre (saccade latency)
   - type: saccade
     name: saccades
     role: train
-    n_trials: 16
+    n_trials: 5
+    center_ms: [400, 700]
+    target_ms: 800
+    instructions: ""
 
-  - {type: break, name: break_2}
+  # Level 4: small dots along the edges, between the grid points (precision)
+  - type: fixation
+    name: small_edge_points
+    role: train
+    layout: {points: [[0.3, 0.06], [0.7, 0.06], [0.94, 0.3], [0.7, 0.94], [0.3, 0.94], [0.06, 0.7]]}
+    dwell_ms: 1000
+    target_radius_mm: 2.5
+    instructions: ""
 
+  # Level 5: the head moves, the eyes stay on the dot (afterwards the recorder checks the
+  # head is back where it started before the next level)
   - type: head_motion
     name: head_motion
     role: train
-    targets: [[0.5, 0.5], [0.3, 0.35], [0.7, 0.65], [0.5, 0.5]]
+    instructions: ""
     steps:
-      - {text: "Keep your eyes on the dot. Slowly turn your head left and right, a few times.", duration_ms: 8000}
-      - {text: "Keep your eyes on the dot. Slowly nod your head up and down.", duration_ms: 8000}
-      - {text: "Keep your eyes on the dot. Slowly tilt your head toward each shoulder.", duration_ms: 8000}
-      - {text: "Keep your eyes on the dot. Slowly lean closer to the screen, then back again.", duration_ms: 8000}
+      - {text: "Eyes on the dot. Now slowly move your head around.", duration_ms: 5000}
 
-  - type: look_away
-    name: look_away
-    n_trials: 6
-
+  # Level 6: find the picture the voice names (QLAB-style AOI, 2 then 4 objects)
   - type: aoi
     name: aoi_cued
-    n_trials: 8
-    n_objects: [2, 4]     # 2 objects while "learning", 4 at "recall" (QLAB-style)
+    n_trials: 3
+    n_objects: [2, 4]
+    preview_ms: 600
+    look_ms: 1800
+    instructions: ""       # the spoken cue says what to do ("Look at the star.")
 
+  # Final check: separate points, never used for fitting
   - type: fixation
     name: validation_5pt
     role: validation
     layout: {points: [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]}
-    dwell_ms: 1500
+    dwell_ms: 900
+    instructions: ""
 
-  - {type: sync_flash, name: sync_end}
+  - {type: sync_flash, name: sync_end, flashes: 1, instructions: ""}

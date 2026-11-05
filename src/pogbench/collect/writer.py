@@ -159,13 +159,7 @@ def _event_stats(events: pd.DataFrame) -> dict[str, int]:
     if events.empty:
         return {}
     ev = events["event"]
-    correct = 0
-    if (ev == "probe_response").any():
-        data = events.loc[ev == "probe_response", "data"].fillna("{}").map(json.loads)
-        correct = int(sum(bool(d.get("correct")) for d in data))
     return {
-        "probes_total": int((ev == "probe_on").sum()),
-        "probes_correct": correct,
         "requeued_trials": int((ev == "requeue").sum()),
         "pauses": int((ev == "pause").sum()),
     }
@@ -188,7 +182,7 @@ _DTYPES: dict[str, dict[str, str]] = {
     "events": {"event": "str", "block": "Int64", "trial": "Int64", "aoi": "str",
                "condition": "str", "data": "str"},
     "stimulus": {"block": "Int64", "trial": "Int64", "segment": "Int64", "phase": "str",
-                 "visible": "Int64", "probe": "str", "info": "str"},
+                 "visible": "Int64", "info": "str"},
 }
 
 

@@ -34,18 +34,30 @@ measure the end-to-end delay (display + camera) and correct the label lookup for
 
 Every image is exactly the frame its label refers to, with no inter-frame compression on the
 eyes, and training code gets random access. The cost is disk space: 1080p at 30 fps is about
-6 MB/s, roughly 2–3 GB for a 7-minute session. Kaggle exports carry the normalized 224×224
+6–12 MB/s, roughly 0.4–0.7 GB for the 1-minute adult session. Kaggle exports carry the normalized 224×224
 face and 60×36 eye crops (roughly 5–10 % of the raw size) and only optionally the full frames.
 
 ## Labels are not "where the dot was"
 
+Targets are static dots: each one appears at a new place and stays still, and a grid of
+dots covers every corner and edge (no moving target). The participant only looks; there is
+no keyboard task.
+
+People move their head while they read a card and hold it still while they watch dots. The
+recorder captures the head position right after the first card and re-checks it after every
+later card and pause; if it moved, the participant is guided back before the dots continue
+(`static/js/head.js`, tolerances ≈ 2 cm, 8 % distance, 5° turn/nod for adults, wider for
+children). This keeps head pose comparable across levels and makes level-to-level changes
+in gaze error interpretable.
+
 A target position becomes a gaze label only when the eyes have had time to land: 500 ms
-after a static target appears (600 ms in the child protocol) and 400 ms after a moving target
-starts. Labels are never valid during instruction cards, pauses, interrupted trials or
-operator-marked "not looking" periods. Blinks and lost faces are masked once the face model
-has run. Attention probes (an L/R letter in the dot, answered with ←/→ so nobody looks down
-at the keyboard) flag trials where the participant was not attending. Trials with a missed
-probe or poor tracking are repeated at the end of the block, capped at 25% of the block.
+after a dot appears (600 ms in the child protocol). Labels are never valid during
+instruction cards, pauses, interrupted trials or operator-marked "not looking" periods.
+Blinks and lost faces are masked once the face model has run. Trials that were really
+missed (face lost for half the settled window, or eyes shut for three quarters of it) are
+repeated at the end of the block, capped at 25% of the block; an ordinary blink never
+repeats a dot. The face check before recording is blink-tolerant in the same way: a blink
+pauses its "hold steady" timer instead of restarting it.
 
 ## Working for any age, skin tone and eye colour
 
@@ -69,8 +81,9 @@ Head pose (yaw/pitch/roll), 3-D eye and face centres in camera coordinates, iris
 per-frame distance, 52 blendshapes (blinks, squints, eye-look coefficients), eye aspect
 ratio, face exposure and side-light ratio, eye-region sharpness, normalized face and eye
 crops with normalized gaze angles (MPIIFaceGaze / ETH-XGaze compatible), on/off-screen labels
-with direction (look-away block), instructed AOIs with spoken-cue onsets (QLAB-style), saccade
-onsets for latency measures, pursuit traces for lag measures, and the display-camera latency.
+with direction (only from custom protocols with a look-away block; the built-ins have none),
+instructed AOIs with spoken-cue onsets (QLAB-style), saccade
+and dot onsets for latency and lag measures, and the display-camera latency.
 
 ## Known limitations
 

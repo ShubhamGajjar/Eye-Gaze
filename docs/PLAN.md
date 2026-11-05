@@ -195,7 +195,20 @@ Decided while building the dataset workstream (A):
   (H.264, 15 fps, 360p) is applied offline from the frames.
 - **Frame rate.** Record at the camera's native rate (30 fps, or 60 if the camera offers it), not
   24 fps. See `docs/dataset/design_notes.md`.
-- **Attention check.** The probe is a two-choice letter (`L`/`R`, answered with the ←/→ keys), so
-  participants never look down at the keyboard. Child protocols use an operator key instead.
+- **Static dots only, no keyboard task.** Every target is a still dot that appears at a new place;
+  a dot grid covers the corners and edges instead of a moving (smooth-pursuit) target, and there
+  is no L/R letter probe or other key press for participants. Consequences: the time-shift / lag
+  metric ("pursuit trials only" above) has to use dot onsets and saccade jumps; attention is
+  judged from face/blink QC, re-queued trials and, for children, the operator's "not looking"
+  key. Data contract 1.1.
+- **Short sessions in one go.** `adult_standard` is ~1 minute, `child_friendly` ~30 s and
+  `quick_check` ~30 s, each a single run without breaks: one card to start, then levels from
+  easy to hard (grid → random dots → jumps → small edge dots → head turns → named picture →
+  validation; children skip the hardest). More, shorter sessions from more people instead of
+  a few long ones; cards after the first continue by themselves.
+- **No off-screen look-away task in the built-in sessions.** The left/right arrow cues made
+  participants turn their neck; removed on request. Consequence: our recordings carry no
+  instructed off-screen frames, so on/off-screen scoring (§1.3) needs another source (EVE,
+  hand-coding, or a custom protocol — the `look_away` block type still exists).
 - **Stimulus log.** Besides `events.csv`, the recorder writes `stimulus.csv` (target position on
   every display refresh) — this is what frame labels are interpolated from.

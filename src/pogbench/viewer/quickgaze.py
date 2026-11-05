@@ -1,9 +1,15 @@
 """A deliberately simple per-session gaze estimate, for *checking* recordings — not a model.
 
-Features: where each iris sits between its eye corners (along and across the corner axis),
-head yaw/pitch, and where the face is in the image. A ridge regression maps them to the
-target position, fitted on the calibration block and scored on the separate validation
-block. If the estimate follows the target, the frames, timestamps and labels of the session
+Features: where each iris sits between its eye corners (along and across the corner axis)
+and head yaw/pitch. A ridge regression maps them to the target position, fitted on the
+calibration block and scored on frames it was not fitted on (the validation block, else
+the other fixation blocks).
+
+Deliberately left out: the face's position in the image and squared iris terms. During a
+calibration block the head barely moves, so face position varies by a few pixels; after
+standardising, a small posture shift later in the session became a many-SD jump and moved
+every estimate ~80 mm (seen in a real session). Squared terms extrapolate badly beyond the
+nine calibration points. If the estimate follows the target, the frames, timestamps and labels of the session
 agree with each other; if it does not, something is off (participant not looking, label
 lag, a bad block).
 """
@@ -43,13 +49,13 @@ def iris_offsets(landmarks: np.ndarray, width: int, height: int) -> np.ndarray:
 
 
 def _features(df: pd.DataFrame, landmarks: np.ndarray, width: int, height: int) -> np.ndarray:
+    """[u_r, v_r, u_l, v_l, head_yaw_deg, head_pitch_deg] per frame."""
     iris = iris_offsets(landmarks, width, height)
-    centre = landmarks[:, [EYES["r"][0], EYES["r"][1], EYES["l"][0], EYES["l"][1]], :2].mean(axis=1)
     head = np.column_stack([
-        df.get("head_yaw_deg", pd.Series(np.nan, index=df.index)).to_numpy(np.float64) / 30,
-        df.get("head_pitch_deg", pd.Series(np.nan, index=df.index)).to_numpy(np.float64) / 30,
+        df.get("head_yaw_deg", pd.Series(np.nan, index=df.index)).to_numpy(np.float64),
+        df.get("head_pitch_deg", pd.Series(np.nan, index=df.index)).to_numpy(np.float64),
     ])
-    return np.column_stack([iris, iris**2, iris[:, 0] * iris[:, 2], head, centre])
+    return np.column_stack([iris, head])
 
 
 def fit_quick_gaze(
@@ -89,6 +95,9 @@ def fit_quick_gaze(
     test = valid & (role == "validation")
     test_scope = "validation block"
     if test.sum() < 10:
+        test = valid & np.isin(phase, FIX_PHASES) & ~train
+        test_scope = "other fixation blocks (no validation block)"
+    if test.sum() < 10:
         test, test_scope = train, "training frames (in-sample, optimistic)"
     err_mm = np.hypot((pred[test, 0] - Y[test, 0]) * screen_mm[0], (pred[test, 1] - Y[test, 1]) * screen_mm[1])
     dist = df.get("distance_mm", pd.Series(np.nan, index=df.index)).to_numpy(np.float64)[test]
@@ -97,7 +106,7 @@ def fit_quick_gaze(
         "est_x_norm": pred[:, 0],
         "est_y_norm": pred[:, 1],
         "fit": {
-            "method": "ridge regression on iris position + head pose",
+            "method": "ridge regression on iris position + head yaw/pitch",
             "trained_on": scope,
             "train_frames": int(train.sum()),
             "scored_on": test_scope,
