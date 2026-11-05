@@ -18,7 +18,7 @@ Each metric needs all of these, written down before anyone looks at test results
 | Field | Example (latency) |
 |---|---|
 | Formula and units | time from the anchor to the start of the first qualifying target look, ms |
-| Window and anchor event | search `[anchor, anchor + 2000 ms)`; anchor `cue_spoken` (→ `cue_noun_onset` when logged) |
+| Window and anchor event | search `[anchor, anchor + 1800 ms)` — the recorder's AOI look period (the worked example uses 2000 ms); anchor `cue_spoken` (→ `cue_noun_onset` when logged) |
 | Denominator | — (for proportion: target ÷ (target + distractor)) |
 | Missing-data rule | unknown time is unknown (two-scenario rule below) |
 | No-response rule | `no_response` only if no qualifying look *could* have happened |
@@ -120,7 +120,9 @@ right 0.681, precision left 0.738 / centre 0 / right 1.0 — all checked by `pog
 Scored on usable target frames outside the calibration block (that block is reported as an
 in-sample fit): frames, data loss, median/mean error in px, mm and degrees (from the per-frame
 iris distance), accuracy (mean error), bias x/y, precision (RMS sample-to-sample during
-fixations) and, on pursuit, lag from cross-correlation (positive = prediction behind).
+fixations) and lag from cross-correlation (positive = prediction behind): `onset_lag_ms` from
+the dot jumps (how long after each new dot the prediction arrives — it includes the person's own
+saccade latency), and `lag_ms` on pursuit for contract-1.0 sessions that still have a moving dot.
 
 ## Checklist for B
 

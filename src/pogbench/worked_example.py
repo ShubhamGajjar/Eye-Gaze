@@ -105,8 +105,9 @@ def build_example(folder: Path) -> Path:
                              schedule_sha256=schedule_sha256(schedule)),
         app=AppInfo(pogbench_version="0.1.0"),
     )
-    (root / "meta.json").write_text(json.dumps(meta.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8")
-    (root / "schedule.json").write_text(json.dumps(schedule, indent=2) + "\n", encoding="utf-8")
+    (root / "meta.json").write_text(json.dumps(meta.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8",
+                                    newline="\n")
+    (root / "schedule.json").write_text(json.dumps(schedule, indent=2) + "\n", encoding="utf-8", newline="\n")
     pd.DataFrame(columns=FRAMES_COLUMNS).to_csv(root / "frames.csv", index=False, lineterminator="\n")
     pd.DataFrame(columns=STIMULUS_COLUMNS).to_csv(root / "stimulus.csv", index=False, lineterminator="\n")
 
@@ -129,7 +130,7 @@ def build_example(folder: Path) -> Path:
     events += [_event(end, "block_end", block=0, data={"type": "aoi", "name": "aoi_cued", "role": None}),
                _event(end, "session_end")]
     pd.DataFrame(events, columns=EVENTS_COLUMNS).to_csv(root / "events.csv", index=False, lineterminator="\n")
-    (root / "aois.json").write_text(json.dumps({"trials": layout}, indent=2) + "\n", encoding="utf-8")
+    (root / "aois.json").write_text(json.dumps({"trials": layout}, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     ref = pd.concat([_trace(r, "synthetic") for _s, _t, r, _p in TRIALS], ignore_index=True)
     pred = pd.concat([_trace(p, "model:example") for _s, _t, _r, p in TRIALS], ignore_index=True)

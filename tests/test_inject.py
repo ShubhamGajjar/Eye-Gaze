@@ -4,6 +4,23 @@ import pytest
 
 from pogbench.analysis.alignment import estimate_lag_ms
 from pogbench.analysis.inject import inject
+from pogbench.metrics.cv import onset_lag_rows
+from pogbench.metrics.settings import SpatialSettings
+
+
+def test_onset_lag_from_static_dot_jumps():
+    """Contract 1.1 has no pursuit: the lag comes from the dot jumps. Gaze that lands 250 ms
+    after each new dot must give a 250 ms onset lag; calibration frames are never used."""
+    t = np.arange(0, 12000, 33.3)
+    pos = np.array([[200, 200], [1200, 300], [600, 800], [1300, 700], [300, 600], [900, 200]])
+    shown = (t // 2000).astype(int) % len(pos)
+    landed = (np.maximum(t - 250, 0) // 2000).astype(int) % len(pos)
+    labels = pd.DataFrame({"t_ms": t, "target_x_px": pos[shown, 0], "target_y_px": pos[shown, 1],
+                           "phase": "fixation", "block_role": "train"})
+    pred = pd.DataFrame({"t_ms": t, "x_px": pos[landed, 0], "y_px": pos[landed, 1], "status": "ok"})
+    rows = {r["metric"]: r for r in onset_lag_rows(labels, pred, SpatialSettings())}
+    assert abs(rows["onset_lag_ms"]["value"] - 250) <= 20 and rows["onset_lag_peak_r"]["value"] > 0.9
+    assert onset_lag_rows(labels.assign(block_role="calibration"), pred, SpatialSettings()) == []
 
 
 def moving_trace(n=300, step=33.3):

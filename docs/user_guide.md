@@ -37,7 +37,8 @@ uv run pogbench train configs/experiments/recorded_sessions.yaml --participants 
 - Participant-level uncertainty and agreement statistics need at least
   `statistics.min_participants` people; below that the report says so instead of a number.
 - `geometry_check` must pass (≈ 0 px). `noisy_oracle` rows are diagnostics, not models: an
-  injected 100 ms delay must come back as ≈ 100 ms of pursuit lag.
+  injected 100 ms delay must come back as ≈ 100 ms of pursuit lag (contract-1.0 sessions; 1.1 has
+  static dots, so lag there is the dot-onset lag).
 
 ## Writing an experiment
 

@@ -30,7 +30,7 @@ def from_labels(labels: pd.DataFrame, session_id: str, participant_id: str) -> t
         source="target", kind="reference", reference_type="displayed_target",
         claim=CLAIMS["displayed_target"], session_id=session_id, participant_id=participant_id,
         nominal_period_ms=period,
-        notes=["usable = settled window, face found, no blink, attention probe not failed"],
+        notes=["usable = settled window, face found, no blink (1.0 sessions: attention probe not failed)"],
     )
     return target_trace(labels), info
 

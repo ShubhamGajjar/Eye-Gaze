@@ -131,8 +131,9 @@ def validate_trace(df: pd.DataFrame) -> None:
 
 
 def usable_label_mask(labels: pd.DataFrame) -> np.ndarray:
-    """The one definition of a usable target label: settled, face found, no blink, and not in a
-    trial whose attention probe failed (``label_valid_face & attention_ok != False``)."""
+    """The one definition of a usable target label: settled, face found, no blink
+    (``label_valid_face``). Contract 1.0 sessions also drop trials whose L/R attention probe
+    failed (``attention_ok == False``); 1.1 removed the probe, so the column is absent."""
     valid = labels.get("label_valid_face", labels.get("label_valid", pd.Series(False, index=labels.index)))
     valid = valid.fillna(False).to_numpy(bool)
     return valid & ~_attention_failed(labels)
@@ -148,8 +149,8 @@ def _attention_failed(labels: pd.DataFrame) -> np.ndarray:
 def target_trace(labels: pd.DataFrame) -> pd.DataFrame:
     """Reference trace of *intended* looking from the on-screen target (``source="target"``).
 
-    Point targets count only in settled windows with a face, no blink and a passed attention
-    probe. In AOI trials the instructed AOI (from ``aoi_instructed``) becomes the sample's
+    Point targets count only in settled windows with a face and no blink (and, in contract 1.0
+    sessions, a passed attention probe). In AOI trials the instructed AOI (``aoi_instructed``) becomes the sample's
     ``label``. Everything else is unknown time, with the reason in ``status``.
     """
     n = len(labels)
@@ -194,13 +195,13 @@ def write_trace(path: Path, df: pd.DataFrame, info: TraceInfo) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     if path.suffix == ".csv":
-        df.to_csv(tmp, index=False)
+        df.to_csv(tmp, index=False, lineterminator="\n")
     else:
         df.to_parquet(tmp, index=False)
     os.replace(tmp, path)
     side = path.with_suffix(".json")
     side_tmp = side.with_name(side.name + ".tmp")
-    side_tmp.write_text(json.dumps(info.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8")
+    side_tmp.write_text(json.dumps(info.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8", newline="\n")
     os.replace(side_tmp, side)
     return path
 

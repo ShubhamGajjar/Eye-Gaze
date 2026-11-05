@@ -9,7 +9,8 @@ status: demonstration
 anchor_event: cue_spoken
 
 # Dwell and proportion use [anchor + start, anchor + end); latency searches [anchor, anchor + end).
-window_ms: [0, 2000]
+# 1800 ms = the recorder's AOI look period after the cue (contract 1.1: preview 600 + look 1800 ms).
+window_ms: [0, 1800]
 
 # A trial counts only if at least this fraction of the window is observed (not blink, lost
 # face or missing frames). 0.5 may be too lenient for some measures; it can differ per metric.

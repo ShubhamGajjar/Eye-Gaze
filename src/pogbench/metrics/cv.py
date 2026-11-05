@@ -140,4 +140,33 @@ def spatial_measures(
         else:
             rows.append(_row("pursuit", "lag_ms", lag["lag_ms"], "ms", lag["n"]))
             rows.append(_row("pursuit", "lag_peak_r", lag["r"], "r", lag["n"]))
+    rows += onset_lag_rows(labels, prediction, settings)
     return rows
+
+
+def onset_lag_rows(labels: pd.DataFrame, prediction: pd.DataFrame, settings: SpatialSettings) -> list[dict[str, Any]]:
+    """Lag from the dot onsets (contract 1.1 has static dots only, no pursuit).
+
+    The displayed-dot trajectory — every frame with a dot on screen outside the calibration
+    block, settled or not, so the jumps are included — is cross-correlated with the prediction.
+    The lag is how long after each jump the prediction arrives: the person's own saccade
+    latency plus display, camera and model delays. A descriptive measure: displayed dots say
+    when a dot appeared, not when the eyes moved.
+    """
+    need = {"t_ms", "target_x_px", "target_y_px", "phase"}
+    if not need <= set(labels.columns):
+        return []
+    role = labels["block_role"].fillna("") if "block_role" in labels else pd.Series("", index=labels.index)
+    shown = labels[labels["target_x_px"].notna() & labels["target_y_px"].notna()
+                   & labels["phase"].isin(FIXATION_PHASES) & (role != "calibration")]
+    if len(shown) < settings.min_frames or len(shown[["target_x_px", "target_y_px"]].drop_duplicates()) < 2:
+        return []
+    pred_ok = prediction[prediction["status"] == "ok"]
+    lag = estimate_lag_ms(shown["t_ms"].to_numpy(), shown[["target_x_px", "target_y_px"]].to_numpy(),
+                          pred_ok["t_ms"].to_numpy(), pred_ok[["x_px", "y_px"]].to_numpy(),
+                          max_lag_ms=settings.pursuit_lag_max_ms)
+    if lag is None:
+        return [_row("dot onsets", "onset_lag_ms", None, "ms", len(shown), UNAVAILABLE,
+                     "too few dot jumps with predictions to estimate a lag")]
+    return [_row("dot onsets", "onset_lag_ms", lag["lag_ms"], "ms", lag["n"]),
+            _row("dot onsets", "onset_lag_peak_r", lag["r"], "r", lag["n"])]

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pogbench.collect.protocol import load_protocol
 from pogbench.collect.simulate import simulate_session
 from pogbench.data.sessions import load_session
 from pogbench.events import (
@@ -79,7 +80,8 @@ def test_simulated_aoi_session_without_cue_spoken(tmp_path):
     root = simulate_session(tmp_path, "adult_standard", seed=3, camera_size=(64, 48), fps=4.0)
     s = load_session(root)
     trials = trials_from_session(s)
-    assert len(trials) == 8 and all(t.target in {a.aoi_id for a in t.aois} for t in trials)
+    expected = sum(b.n_trials for b in load_protocol("adult_standard").blocks if b.type == "aoi")
+    assert len(trials) == expected and all(t.target in {a.aoi_id for a in t.aois} for t in trials)
     assert {t.condition for t in trials} == {"learning", "recall"}
     assert all(t.anchor_ms is None for t in trials)
     assert all(t.anchor_ms is not None for t in trials_from_session(s, anchor_event="cue_on"))

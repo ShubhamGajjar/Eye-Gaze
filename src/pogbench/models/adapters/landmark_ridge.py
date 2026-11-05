@@ -1,7 +1,7 @@
 """Baseline gaze model — **not** workstream B's model.
 
-Ridge regression from where each iris sits between its eye corners, head pose and face
-position to the screen point (the same features as the viewer's quick check, WebGazer-style).
+Ridge regression from where each iris sits between its eye corners and head yaw/pitch to the
+screen point (the same features as the viewer's quick check, WebGazer-style).
 In ``personal`` mode it is fitted only on the participant's own calibration block — a declared
 personal calibration whose frames are never scored. With ``population`` parameters (from
 ``pogbench train``) it uses a map fitted on *other* participants instead.
@@ -21,18 +21,23 @@ import pandas as pd
 from pogbench.contracts.trace import TraceInfo, usable_label_mask
 from pogbench.models import MODELS
 from pogbench.models.base import Prediction, SessionInputs, unavailable
-from pogbench.viewer.quickgaze import EYES, FIX_PHASES, iris_offsets
+from pogbench.viewer.quickgaze import FIX_PHASES, iris_offsets
 
-FEATURE_VERSION = 1
+FEATURE_VERSION = 2
 
 
 def features(labels: pd.DataFrame, landmarks: np.ndarray, width: int, height: int) -> np.ndarray:
-    """(N, 13): iris offsets, their squares, an interaction, head yaw/pitch and face position."""
+    """(N, 6): iris offsets [u_r, v_r, u_l, v_l] and head yaw/pitch, as in the viewer's quick check.
+
+    Version 1 also used face position and squared iris terms. They were dropped (as in
+    ``viewer/quickgaze.py``, 2026-11-05): the face barely moves during a calibration block, so
+    after standardising a small posture shift became a many-SD jump, and squared terms
+    extrapolate badly beyond the calibration points (seen as predictions pushed off screen).
+    """
     iris = iris_offsets(landmarks, width, height)
-    centre = landmarks[:, [EYES["r"][0], EYES["r"][1], EYES["l"][0], EYES["l"][1]], :2].mean(axis=1)
-    head = np.column_stack([labels["head_yaw_deg"].to_numpy(np.float64) / 30,
-                            labels["head_pitch_deg"].to_numpy(np.float64) / 30])
-    return np.column_stack([iris, iris**2, iris[:, 0] * iris[:, 2], head, centre])
+    head = np.column_stack([labels["head_yaw_deg"].to_numpy(np.float64),
+                            labels["head_pitch_deg"].to_numpy(np.float64)])
+    return np.column_stack([iris, head])
 
 
 @dataclass

@@ -258,26 +258,29 @@ def _report(exp: Any, settings: MeasureSettings, summary: dict[str, Any], meas: 
         L += ["## Spatial accuracy (against displayed targets in settled windows)", "",
               "Scored on usable target frames outside the calibration block. *Calibration fit* is the in-sample "
               "error on the frames a personal calibration was fitted on — it is not a test. Precision is RMS "
-              "sample-to-sample during fixations; pursuit lag > 0 means the prediction runs behind the target.", ""]
+              "sample-to-sample during fixations. Lag > 0 means the prediction runs behind the target: *pursuit "
+              "lag* exists only for contract 1.0 sessions with a moving dot; *dot-onset lag* is how long after each "
+              "dot jump the prediction arrives (it includes the person's own saccade latency).", ""]
         rows = []
         for (session, side), part in sp.groupby(["session", "side"], sort=True):
             by = {scope: dict(zip(g["metric"], g["value"], strict=False)) for scope, g in part.groupby("trial")}
-            ev, cal, pur = by.get("evaluation", {}), by.get("calibration (in-sample fit)", {}), by.get("pursuit", {})
+            ev, cal = by.get("evaluation", {}), by.get("calibration (in-sample fit)", {})
+            pur, ons = by.get("pursuit", {}), by.get("dot onsets", {})
             bad = part[(part["trial"] == "evaluation") & (part["outcome"] != "ok")]
             if bad.shape[0] and not ev.get("frames"):
-                rows.append([session, side, "—", "—", "—", "—", "—", "—", "—", "; ".join(bad["reason"].unique())])
+                rows.append([session, side, *["—"] * 8, "; ".join(bad["reason"].unique())])
                 continue
             rows.append([session, side, ev.get("frames"), ev.get("data_loss"), ev.get("error_px_median"),
                          ev.get("error_deg_median"), ev.get("precision_rms_s2s_deg"),
-                         pur.get("lag_ms"), cal.get("error_deg_median"), ""])
+                         pur.get("lag_ms"), ons.get("onset_lag_ms"), cal.get("error_deg_median"), ""])
             blocks = [k for k in by if k.startswith("block:")]
             if len(blocks) > 1:
                 for b in sorted(blocks):
                     v = by[b]
                     rows.append([session, f"  {b}", v.get("frames"), v.get("data_loss"), v.get("error_px_median"),
-                                 v.get("error_deg_median"), v.get("precision_rms_s2s_deg"), "", "", ""])
+                                 v.get("error_deg_median"), v.get("precision_rms_s2s_deg"), "", "", "", ""])
         L += _table(["session", "prediction", "frames", "data loss", "median px", "median deg", "precision deg",
-                     "pursuit lag ms", "calibration fit deg", "note"], rows) + [""]
+                     "pursuit lag ms", "dot-onset lag ms", "calibration fit deg", "note"], rows) + [""]
         for name, s in summary["spatial"].items():
             line = (f"- `{name}`: median over sessions {_fmt(s.get('error_deg_median_median_over_sessions'))}° "
                     f"({_fmt(s.get('error_px_median_median_over_sessions'))} px), data loss "

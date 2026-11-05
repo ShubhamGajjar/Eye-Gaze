@@ -39,6 +39,7 @@ from pogbench.analysis.slices import slice_summary
 from pogbench.analysis.stats import bootstrap_ci
 from pogbench.calibration import calibrate
 from pogbench.config import PACKAGE_DIR, Paths
+from pogbench.contracts import SCHEMA_VERSION
 from pogbench.contracts.results import MEASUREMENT_COLUMNS
 from pogbench.contracts.trace import TraceInfo, read_trace, write_trace
 from pogbench.data.derived import load_derived
@@ -148,6 +149,10 @@ def data_checks(inp: SessionInputs, validator_warnings: list[str], needs_derived
         if intr == "fov_prior":
             out.append("camera intrinsics are a field-of-view guess (fov_prior): angular errors and "
                        "normalized crops are approximate; screen-px errors are not affected")
+    if s.meta.schema_version != SCHEMA_VERSION:
+        out.append(f"recorded with contract {s.meta.schema_version} (current {SCHEMA_VERSION}): 1.0 sessions have "
+                   "pursuit and L/R-probe trials that 1.1 replaced with static dots; re-record for results "
+                   "comparable with new sessions")
     src = s.meta.capture.timestamp_source
     if src != "rvfc_captureTime":
         out.append(f"frame timestamps fell back to {src!r} (not camera capture times)")
@@ -348,6 +353,12 @@ def run_experiment(exp: Experiment, paths: Paths, out: Path | None = None, use_c
         if not trials:
             notes[s.session_id].append(f"behavioural measures unavailable: no AOI trials in this session "
                                        f"(protocol {s.meta.protocol.name})")
+        over = [t.anchor_ms + settings.window_ms[1] - t.t_end_ms for t in trials
+                if t.anchor_ms is not None and np.isfinite(t.t_end_ms)]
+        if over and max(over) > 50:
+            notes[s.session_id].append(
+                f"the analysis window (anchor + {settings.window_ms[1]:g} ms) runs up to {max(over):.0f} ms past the "
+                f"end of {sum(o > 50 for o in over)}/{len(over)} AOI trials; that time counts as missing data")
         variants: dict[str, tuple[pd.DataFrame, TraceInfo]] = {}
         for spec in exp.predictions:
             name = variant_name(spec)

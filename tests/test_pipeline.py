@@ -47,10 +47,15 @@ def test_worked_example_is_reproducible(tmp_path):
     assert ma == mb and ma["platform"]["packages"] and ma["code"]["package_sha256"]
 
 
+def _text(path: Path) -> bytes:
+    """File bytes with CRLF folded to LF: git may check text files out either way."""
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def test_committed_example_matches_its_generator(tmp_path):
     fresh = build_example(tmp_path)
     for f in sorted(p.name for p in fresh.iterdir()):
-        assert (fresh / f).read_bytes() == (EXAMPLE / fresh.name / f).read_bytes(), f
+        assert _text(fresh / f) == _text(EXAMPLE / fresh.name / f), f
 
 
 def test_simulated_recording_runs_and_explains_what_is_missing(sim_root, tmp_path):
@@ -60,7 +65,8 @@ def test_simulated_recording_runs_and_explains_what_is_missing(sim_root, tmp_pat
     summary = json.loads((run / "summary.json").read_text())
     assert summary["sessions"][0]["status"] == "accepted"
     notes = " ".join(summary["notes"][summary["sessions"][0]["session"]])
-    assert "not annotated" in notes and "no AOI trials" in notes
+    # quick_check (contract 1.1) has an AOI trial, but without annotation there is no reference
+    assert "not annotated" in notes and "reference unavailable" in notes and "no AOI trials" not in notes
     assert all(not p["available"] and "annotate" in p["reason"] for p in summary["predictions"])
 
 
