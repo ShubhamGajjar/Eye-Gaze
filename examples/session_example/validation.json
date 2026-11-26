@@ -5,8 +5,8 @@
   "stats": {
     "participant": "EXAMPLE",
     "protocol": "quick_check",
-    "frames": 309,
-    "duration_s": 25.6,
+    "frames": 308,
+    "duration_s": 25.5,
     "effective_fps": 12.03,
     "dropped_frames_est": 0,
     "resolution": "160x120",

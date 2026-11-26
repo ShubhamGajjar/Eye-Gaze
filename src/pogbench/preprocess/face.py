@@ -36,6 +36,7 @@ class FaceFrame:
     landmarks: np.ndarray | None = None  # (478, 3): x, y normalized to image size; z ~x scale
     blendshapes: np.ndarray | None = None  # (52,)
     R_head: np.ndarray | None = None  # (3, 3), OpenCV camera frame
+    transform: np.ndarray | None = None  # (4, 4) MediaPipe facial transformation matrix as given (OpenGL axes)
 
 
 def gl_to_cv_rotation(R_gl: np.ndarray) -> np.ndarray:
@@ -84,11 +85,11 @@ class FaceAnnotator:
             if self.blendshape_names is None:
                 self.blendshape_names = [c.category_name for c in cats]
             bs = np.array([c.score for c in cats], dtype=np.float32)
-        R = None
+        R = M = None
         if res.facial_transformation_matrixes:
             M = np.asarray(res.facial_transformation_matrixes[0], dtype=np.float64).reshape(4, 4)
             R = gl_to_cv_rotation(M[:3, :3])
-        return FaceFrame(found=True, n_faces=len(res.face_landmarks), landmarks=lm, blendshapes=bs, R_head=R)
+        return FaceFrame(found=True, n_faces=len(res.face_landmarks), landmarks=lm, blendshapes=bs, R_head=R, transform=M)
 
 
 def _px(lm: np.ndarray, w: int, h: int) -> np.ndarray:

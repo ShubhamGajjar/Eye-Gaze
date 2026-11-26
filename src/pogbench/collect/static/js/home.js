@@ -1,4 +1,5 @@
-// Home page: entry points to the recorder (/record) and the viewer (/viewer/), plus the
+// Home page: entry points to the recorder (/record), the viewer (/viewer/) and the results
+// comparison (/results), plus the
 // list of recordings in the data folder. Read-only: it never starts the camera.
 
 import { api } from './api.js';
@@ -45,6 +46,7 @@ function renderSessions(rows, info) {
   const n = rows.length;
   const annotated = rows.filter((r) => r.annotated).length;
   $('#view-count').textContent = n ? `${n} recording${n > 1 ? 's' : ''} · ${annotated} annotated` : 'No recordings yet';
+  $('#results-count').textContent = annotated ? `${annotated} recording${annotated > 1 ? 's' : ''} to compare` : 'Nothing scored yet';
   $('#empty').classList.toggle('hidden', n > 0);
   const latest = $('#latest');
   latest.classList.toggle('hidden', !n);

@@ -2,11 +2,11 @@
 # of the block types the real session uses. Run it first on any new laptop or after
 # changing the recorder.
 name: quick_check
-version: 3
+version: 4
 profile: adult
 description: >
-  About 30 seconds in one go: a 3×3 dot grid, quick jumps, small dots at the edges, one
-  named picture, a 4-dot final check.
+  About 30 seconds in one go: a 3×3 dot grid, quick jumps, small dots at the edges, and a
+  4-dot final check.
 
 defaults:
   card_ms: 2500
@@ -27,7 +27,7 @@ blocks:
   - type: saccade
     name: saccades
     role: train
-    n_trials: 3
+    n_trials: 4
     center_ms: [400, 600]
     target_ms: 800
     instructions: ""
@@ -35,17 +35,9 @@ blocks:
   - type: fixation
     name: small_edge_points
     role: train
-    layout: {points: [[0.3, 0.06], [0.94, 0.5], [0.7, 0.94]]}
+    layout: {points: [[0.3, 0.06], [0.94, 0.5], [0.7, 0.94], [0.06, 0.7]]}
     dwell_ms: 1000
     target_radius_mm: 2.5
-    instructions: ""
-
-  - type: aoi
-    name: aoi_cued
-    n_trials: 1
-    n_objects: [2]
-    preview_ms: 600
-    look_ms: 1800
     instructions: ""
 
   - type: fixation

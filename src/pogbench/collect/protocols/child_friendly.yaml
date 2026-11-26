@@ -3,11 +3,11 @@
 # with no more cards (children cannot read them anyway).
 #   N = toggle "child is not looking",  Esc = pause.
 name: child_friendly
-version: 3
+version: 4
 profile: child
 description: >
   About 30 seconds in one go, easy to hard: big stars at 5 places, stars anywhere, quick
-  star jumps, finding a named picture, and a 3-star final check.
+  star jumps, and a 3-star final check.
   Animated stars with sounds; no keyboard task for the child.
 
 defaults:
@@ -37,7 +37,7 @@ blocks:
   - type: fixation
     name: random_points
     role: train
-    layout: {random: 3}
+    layout: {random: 4}
     dwell_ms: 1200
     instructions: ""
 
@@ -45,18 +45,9 @@ blocks:
   - type: saccade
     name: saccades
     role: train
-    n_trials: 2
+    n_trials: 3
     center_ms: [500, 700]
     target_ms: 1000
-    instructions: ""
-
-  # Level 4: find the picture the voice names
-  - type: aoi
-    name: aoi_cued
-    n_trials: 1
-    n_objects: [2]
-    preview_ms: 800
-    look_ms: 2200
     instructions: ""
 
   - type: fixation

@@ -18,9 +18,19 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from pogbench.config import Paths
+from pogbench.data.derived import load_derived
 from pogbench.data.sessions import load_session
+from pogbench.metrics.settings import MeasureSettings, load_settings
 from pogbench.preprocess.labels import frame_labels
 from pogbench.validate import find_sessions
+from pogbench.viewer.metrics import (
+    COMPARE_METRICS,
+    ESTIMATORS,
+    SHORT_LABELS,
+    available_estimators,
+    compare_session,
+    session_metrics,
+)
 from pogbench.viewer.quickgaze import fit_quick_gaze, iris_offsets
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -89,8 +99,24 @@ def _derived(paths: Paths, root: Path, sid: str) -> Path:
     return paths.derived / sid
 
 
-def build_timeline(root: Path, derived: Path) -> dict[str, Any]:
-    """Everything known about each frame, as columns, plus the quick gaze estimate."""
+def settings_path(paths: Paths) -> Path:
+    """The pipeline's demonstration settings, so the viewer's metrics match ``pogbench evaluate``."""
+    return paths.repo / "configs" / "metrics" / "demonstration.yaml"
+
+
+def read_settings(path: Path | None) -> MeasureSettings:
+    return load_settings(path) if path is not None and path.is_file() else MeasureSettings()
+
+
+def build_timeline(root: Path, derived: Path, settings: MeasureSettings | None = None,
+                   estimator: str | None = None) -> dict[str, Any]:
+    """Everything known about each frame, as columns, plus the estimated gaze and its metrics.
+
+    The estimate is one of the pipeline's prediction variants (``viewer/metrics.ESTIMATORS``;
+    default: the first available, BlazeGaze + offset when the session has BlazeGaze features),
+    scored by the pipeline's own metric code. The per-session quick check (``quickgaze.py``) is
+    only the fallback when that estimator cannot run.
+    """
     session = load_session(root)
     annotated = (derived / "annotate.json").is_file() and (derived / "labels.parquet").is_file()
     df = pd.read_parquet(derived / "labels.parquet") if annotated else frame_labels(session)
@@ -118,17 +144,33 @@ def build_timeline(root: Path, derived: Path) -> dict[str, Any]:
             if res:
                 df["est_x_norm"], df["est_y_norm"] = res["est_x_norm"], res["est_y_norm"]
                 quick = res["fit"]
-    return {"n": len(df), "annotated": annotated, "quick_gaze": quick,
+
+    metrics: dict[str, Any] = {"available": False, "reason": "not annotated yet: run `uv run pogbench annotate` first"}
+    choices = available_estimators(derived) if annotated else []
+    if estimator not in choices:
+        estimator = choices[0] if choices else None
+    if annotated and estimator:
+        frames, metrics = session_metrics(session, load_derived(derived.parent, session.session_id),
+                                          settings or MeasureSettings(), estimator)
+        if frames is not None:
+            df = df.drop(columns=[c for c in frames.columns if c != "frame_idx" and c in df])
+            df = df.merge(frames, on="frame_idx", how="left")  # a left merge keeps the frame order
+    return {"n": len(df), "annotated": annotated, "quick_gaze": quick, "metrics": metrics,
+            "estimator": estimator, "estimators": [{"id": k, "label": ESTIMATORS[k][0]} for k in choices],
             "columns": list(df.columns), "data": to_columns(df)}
 
 
 def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
     index = SessionIndex(roots)
     cache: dict[str, tuple[tuple, bytes]] = {}
+    compare_cache: dict[str, tuple[tuple, dict[str, Any]]] = {}
     router = APIRouter(prefix="/api/view")
 
+    settings_file = settings_path(paths)
+
     def stamp(root: Path, derived: Path) -> tuple:
-        files = [root / "frames.csv", root / "meta.json", derived / "labels.parquet", derived / "annotate.json"]
+        files = [root / "frames.csv", root / "meta.json", derived / "labels.parquet", derived / "annotate.json",
+                 derived / "blazegaze.npz", settings_file]
         return tuple(f.stat().st_mtime if f.exists() else 0 for f in files)
 
     @router.get("/sessions")
@@ -152,6 +194,41 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
                 "folder": str(folder),
             })
         return rows
+
+    @router.get("/compare")
+    def compare() -> dict[str, Any]:
+        """Every annotated session scored with every estimator (the Results page)."""
+        settings = read_settings(settings_file)
+        rows = []
+        for sid, root in sorted(index.scan().items(), key=lambda kv: kv[1].stat().st_mtime, reverse=True):
+            try:
+                meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            derived = _derived(paths, root, sid)
+            row: dict[str, Any] = {"session_id": sid, "participant": meta["participant"]["participant_id"],
+                                   "protocol": meta["protocol"]["name"], "created_at": meta["created_at"],
+                                   "status": meta["status"], "results": None, "reason": ""}
+            if not (derived / "labels.parquet").is_file():
+                row["reason"] = "not annotated yet: run `uv run pogbench annotate`"
+            else:
+                key = stamp(root, derived)
+                if sid not in compare_cache or compare_cache[sid][0] != key:
+                    try:
+                        res = compare_session(load_session(root), load_derived(derived.parent, sid), settings)
+                    except Exception as exc:  # one broken session must not hide the others
+                        res = {"error": f"{type(exc).__name__}: {exc}"}
+                    compare_cache[sid] = (key, res)
+                res = compare_cache[sid][1]
+                if "error" in res:
+                    row["reason"] = f"could not be scored: {res['error']}"
+                else:
+                    row["results"] = res
+            rows.append(row)
+        return {"metrics": COMPARE_METRICS, "settings_status": settings.status,
+                "estimators": [{"id": k, "label": v[0], "short": SHORT_LABELS.get(k, v[0]), "model": v[1]["model"]}
+                               for k, v in ESTIMATORS.items()],
+                "sessions": rows}
 
     @router.get("/sessions/{sid}")
     def session(sid: str) -> dict[str, Any]:
@@ -178,14 +255,18 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
         }
 
     @router.get("/sessions/{sid}/timeline")
-    def timeline(sid: str, request: Request) -> Response:
+    def timeline(sid: str, request: Request, estimator: str | None = Query(None)) -> Response:
         root = index.get(sid)
+        if estimator is not None and estimator not in ESTIMATORS:
+            raise HTTPException(400, f"unknown estimator {estimator!r}; choose from {sorted(ESTIMATORS)}")
         derived = _derived(paths, root, sid)
         key = stamp(root, derived)
-        if sid not in cache or cache[sid][0] != key:
-            body = json.dumps(build_timeline(root, derived), separators=(",", ":")).encode()
-            cache[sid] = (key, gzip.compress(body, compresslevel=5))
-        payload = cache[sid][1]
+        slot = f"{sid}\n{estimator or ''}"
+        if slot not in cache or cache[slot][0] != key:
+            body = json.dumps(build_timeline(root, derived, read_settings(settings_file), estimator),
+                              separators=(",", ":")).encode()
+            cache[slot] = (key, gzip.compress(body, compresslevel=5))
+        payload = cache[slot][1]
         if "gzip" in request.headers.get("accept-encoding", ""):
             return Response(payload, media_type="application/json", headers={"Content-Encoding": "gzip"})
         return Response(gzip.decompress(payload), media_type="application/json")

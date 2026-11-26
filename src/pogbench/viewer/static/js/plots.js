@@ -184,9 +184,9 @@ export function legendHtml() {
 
 /**
  * Line plot of `series` over [t0, t1]. series: [{values, color}], shade: bool array (valid),
- * blink: bool array, range: [min, max] or null for auto.
+ * blink: bool array, range: [min, max] or null for auto, floor: lowest auto value (e.g. 0 for errors).
  */
-export function drawPlot(canvas, times, { t0, t1, series, shade, blink, range, cur, empty }) {
+export function drawPlot(canvas, times, { t0, t1, series, shade, blink, range, cur, empty, floor }) {
   const { ctx, w, h } = fit(canvas);
   ctx.clearRect(0, 0, w, h);
   const i0 = Math.max(0, upperIndex(times, t0) - 1);
@@ -221,6 +221,7 @@ export function drawPlot(canvas, times, { t0, t1, series, shade, blink, range, c
     const pad = Math.max(1e-3, (hi - lo) * 0.1);
     lo -= pad;
     hi += pad;
+    if (floor != null) lo = Math.max(lo, floor);
   }
   const y = (v) => h - 4 - ((v - lo) / (hi - lo || 1)) * (h - 8);
   let drew = false;

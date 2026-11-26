@@ -15,6 +15,8 @@ command, layout, or convention changes, update this file in the same change.
 - **Current focus: workstream A (dataset).** Workstream C's evaluation pipeline is built (Layout,
   `docs/user_guide.md`); B's model adapters and final metric definitions are still to come —
   don't invent them unasked (`landmark_ridge` is a labelled baseline, not B's model).
+  `blazegaze` (WebEyeTrack's pretrained BlazeGaze CNN) was added on request on 2026-11-26 as
+  the first pretrained model; it is the viewer's default estimate when its features exist.
 - Primary dev machine: MacBook Pro, Apple M5 Pro (macOS). Everything must also run on
   Windows and Linux; GPU training later (CUDA on the NEU cluster, MPS on Macs).
 
@@ -26,10 +28,11 @@ uv run pytest                         # all tests (~1 min); MediaPipe tests need
 uv run ruff check src tests           # lint (ruff format is not enforced)
 uv run pogbench doctor                # platform / accelerator / browser / disk check
 uv run pogbench fetch-assets          # cache pinned MediaPipe JS+WASM+model into data/_cache
-uv run pogbench collect               # the app: home page at http://localhost:8765 → Record / View (--no-open, --port, --data-dir)
+uv run pogbench collect               # the app: home page at http://localhost:8765 → Record / View / Results (--no-open, --port, --data-dir)
 uv run pogbench protocols [NAME]      # list protocols / show a compiled schedule
 uv run pogbench validate data/raw     # contract checks; exit 1 on errors
 uv run pogbench annotate data/raw     # → data/derived/<session>/labels.parquet, crops, ...
+uv run pogbench blazegaze data/raw    # BlazeGaze eye embeddings → data/derived/<session>/blazegaze.npz (needs --extra train)
 uv run pogbench view [FOLDERS]        # optional read-only viewer at :8766 for other folders (same viewer as View in collect)
 uv run pogbench export kaggle data/raw --out DIR --owner U --slug S   # local folder only
 uv run pogbench simulate DIR --participants 3                          # contract-valid fake sessions
@@ -48,9 +51,11 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
 
 ## Layout (details in README.md)
 
-- One app (`pogbench collect`): `/` home page (Record / View, recordings table), `/record`
-  recorder, `/viewer/` session viewer. Keep it one server; `pogbench view` is only a
-  read-only copy of the viewer for other folders.
+- One app (`pogbench collect`): `/` home page (Record / View / Results, recordings table),
+  `/record` recorder, `/viewer/` session viewer, `/results` every annotated recording scored with
+  every estimator side by side (`results.html` + `results.js`, data from `/api/view/compare` →
+  `viewer/metrics.compare_session`). Keep it one server; `pogbench view` is only a
+  read-only copy of the viewer for other folders (no `/results`).
 - `src/pogbench/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
   `writer.py` (session folder writer, `finalize_session`), `protocol.py` (YAML → seeded
   schedule), `protocols/*.yaml` (built-ins), `devices.py`, `assets.py` (pinned MediaPipe
@@ -64,15 +69,22 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
   Python), `annotate.py`, `quality.py` (incl. sync-flash latency).
 - `src/pogbench/geometry/` — angles, screen↔camera, intrinsics, Zhang-2018 normalization.
 - `src/pogbench/viewer/` — read-only session viewer: `api.py` (FastAPI router, mounted in
-  both apps), `quickgaze.py` (per-session ridge check of iris → target; a QA tool, not a
-  model), `static/` (vanilla JS: `viewer.js`, `plots.js`).
+  both apps), `metrics.py` (the estimate is one of the pipeline's prediction variants —
+  BlazeGaze + offset by default, `landmark_ridge` without BlazeGaze features — scored with the
+  pipeline's own `metrics/` code and demonstration settings: per-frame `score_*` columns plus a
+  session summary, incl. the 3 × 3 tile version of the direction metric; never re-implement a
+  metric here), `quickgaze.py`
+  (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
+  `viewer.js`, `plots.js`).
 - `src/pogbench/export/kaggle.py`, `data/` (session loader, splits), `validate.py`,
   `hardware.py`, `config.py`, `registry.py`, `manifest.py`.
 - Pipeline (workstream C): `runner.py` (experiment YAML → `runs/<name>/`), `contracts/trace.py`
   (gaze traces + sidecars, `usable_label_mask`), `groundtruth.py`, `events.py` (AOI trials, state
   timelines), `metrics/` (`psycho.py` behavioural, `cv.py` spatial, `direction.py` left/centre/right
   confusion matrix, `settings.py`), `analysis/` (compare, agreement, stats, alignment, inject, slices),
-  `models/adapters/` (`landmark_ridge` baseline, `geometry_check` / `noisy_oracle` diagnostics),
+  `models/adapters/` (`landmark_ridge` baseline, `blazegaze` pretrained CNN, `geometry_check` /
+  `noisy_oracle` diagnostics), `models/blazegaze/` (TF.js weights reader, the authors' preprocessing
+  in `geometry.py`, PyTorch encoder `net.py`, NumPy head + calibration `head.py`, `features.py`),
   `models/image_runner.py`, `models/train.py`, `calibration.py`, `filters.py`, `report/`,
   `worked_example.py`. Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,
   `docs/pipeline_needs_from_data.md`.
@@ -96,7 +108,8 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
   operator uses keys (`Space`, `Esc`, `N`). Cover screen edges with dot grids, not motion.
 - **Built-in sessions are short and run in one go** (adult ~1 min, child ~30 s, quick_check
   ~30 s; easy → hard, no breaks, only the first card waits for Space; later cards stay up
-  for their reading time; no left/right look-away arrows — removed on request). After each
+  for their reading time; no left/right look-away arrows and no named-picture (AOI) task —
+  both removed on request, the block types stay for custom protocols). After each
   card, pause and head-motion block the head must be back at the position captured after
   the first card (`head.js`). `tests/test_protocol.py` pins the lengths — change both
   together.
@@ -124,7 +137,10 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
   except in `hardware.py`/`manifest.py`. OS branching lives only in `hardware.py`. Torch
   device via `pogbench.hardware.select_device()` (cuda > mps > cpu, `$POGBENCH_DEVICE`).
 - **Dependencies**: use `opencv-contrib-python` only (mediapipe needs it; a second OpenCV
-  package breaks `cv2`). torch stays in the optional `train` extra. Browser JS loads MediaPipe
+  package breaks `cv2`). torch stays in the optional `train` extra (only `pogbench blazegaze` needs
+  it; scoring BlazeGaze runs in NumPy). BlazeGaze weights are pinned by commit + SHA-256 in
+  `collect/assets.py` (`MODEL_ASSETS`) and live in `data/_cache`. `models/blazegaze/geometry.py`
+  is the WebEyeTrack authors' preprocessing (MIT) — don't "fix" it: the weights depend on it. Browser JS loads MediaPipe
   only via `/vendor/...` (pinned in `collect/assets.py`), never straight from a CDN.
 - **Recorder main thread**: during recording it only draws stimuli and grabs frames. Live QC
   uses a **CPU-delegate** FaceLandmarker (`prepareQcTracker` in `main.js`); the GPU tracker

@@ -1,4 +1,4 @@
-"""The "directionally correct" metric: screen thirds + off-screen, frame-by-frame confusion."""
+"""The "directionally correct" metric: screen thirds (or 3 × 3 tiles) + off-screen, frame-by-frame confusion."""
 
 import numpy as np
 import pandas as pd
@@ -14,9 +14,12 @@ from pogbench.metrics.direction import (
     PREDICTED_CLASSES,
     REFERENCE_CLASSES,
     RIGHT,
+    TILES,
     classify_trace,
     direction_class,
     direction_measures,
+    predicted_classes,
+    reference_classes,
     stats_from_counts,
 )
 
@@ -82,3 +85,50 @@ def test_no_usable_reference_is_unavailable():
     ref = trace([(0, np.nan, np.nan, "no_data", "")])
     out = direction_measures(ref, _pred(), None, [], W, H, 20)
     assert out["outcome"] == "unavailable" and out["frames"] == 0
+
+
+# -- 3 × 3 tiles -------------------------------------------------------------------------------
+
+def test_tiles_cut_the_screen_by_height_too():
+    assert TILES[0] == "top-left" and TILES[4] == "middle-centre" and TILES[8] == "bottom-right"
+    x = np.array([100, 600, 1100, 100, 100, 100, 1199.9, 600, 600])
+    y = np.array([100, 100, 100, 199.9, 200, 400, 599.9, 600, -1])
+    assert direction_class(x, y, W, H, "tiles").tolist() == [
+        "top-left", "top-centre", "top-right", "top-left", "middle-left", "bottom-left", "bottom-right",
+        OFFSCREEN, OFFSCREEN]
+    # the tile's column is always the third the "thirds" grid gives
+    rng = np.random.default_rng(1)
+    px, py = rng.uniform(0, W, 200), rng.uniform(0, H, 200)
+    cols = [t.split("-")[1] for t in direction_class(px, py, W, H, "tiles")]
+    assert cols == direction_class(px, py, W, H).tolist()
+    with pytest.raises(ValueError):
+        direction_class(px, py, W, H, "quarters")
+
+
+def test_tiles_score_the_row_as_well_as_the_column():
+    ref = trace([(0, 100, 100, "ok", ""), (100, 100, 100, "ok", ""), (200, 1100, 500, "ok", ""), (300, 600, 300, "ok", "")])
+    pred = trace([(0, 120, 90, "ok", ""), (100, 120, 300, "ok", ""), (200, 1100, 500, "ok", ""),
+                  (300, np.nan, np.nan, "blink", "")])
+    thirds = direction_measures(ref, pred, None, [], W, H, 20)
+    tiles = direction_measures(ref, pred, None, [], W, H, 20, grid="tiles")
+    assert thirds["accuracy"] == 0.75  # right column every time it has an estimate
+    assert tiles["grid"] == "tiles" and set(tiles["matrix"]) == set(reference_classes("tiles"))
+    assert tiles["matrix"]["top-left"] == {**dict.fromkeys(predicted_classes("tiles"), 0), "top-left": 1, "middle-left": 1}
+    assert tiles["matrix"]["middle-centre"][NO_PREDICTION] == 1
+    assert tiles["accuracy"] == 0.5 and tiles["accuracy_predicted"] == pytest.approx(2 / 3)
+    assert tiles["recall"]["top-left"] == 0.5 and tiles["recall"]["bottom-right"] == 1.0 and tiles["recall"]["top-centre"] is None
+
+
+def test_tile_boundary_margin_also_drops_frames_near_the_lines_across():
+    ref = trace([(0, 100, 100, "ok", ""), (100, 100, 195, "ok", "")])  # 195 px is 5 px above the 200 px line
+    pred = trace([(0, 100, 100, "ok", ""), (100, 100, 205, "ok", "")])
+    assert direction_measures(ref, pred, None, [], W, H, 20, boundary_margin=0.01)["frames"] == 2  # thirds: no line across
+    assert direction_measures(ref, pred, None, [], W, H, 20, boundary_margin=0.01, grid="tiles")["frames"] == 1
+
+
+def test_tile_kappa_matches_cohen_kappa():
+    rng = np.random.default_rng(2)
+    a = rng.choice(TILES, size=400)
+    b = np.where(rng.random(400) < 0.6, a, rng.choice([*TILES, OFFSCREEN], size=400))
+    matrix = {r: {p: int(np.sum((a == r) & (b == p))) for p in predicted_classes("tiles")} for r in reference_classes("tiles")}
+    assert stats_from_counts(matrix, "tiles")["kappa"] == pytest.approx(cohen_kappa(a, b))

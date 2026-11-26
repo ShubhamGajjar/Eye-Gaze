@@ -120,7 +120,7 @@ def create_app(paths: Paths) -> FastAPI:
         return response
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    # One app: / = home page, /record = recorder, /viewer = session viewer.
+    # One app: / = home page, /record = recorder, /viewer = session viewer, /results = comparison.
     mount_viewer(app, paths)
 
     @app.get("/", include_in_schema=False)
@@ -130,6 +130,10 @@ def create_app(paths: Paths) -> FastAPI:
     @app.get("/record", include_in_schema=False)
     def record() -> FileResponse:
         return FileResponse(STATIC_DIR / "record.html")
+
+    @app.get("/results", include_in_schema=False)
+    def results() -> FileResponse:
+        return FileResponse(STATIC_DIR / "results.html")
 
     @app.get("/api/info")
     def info() -> dict[str, Any]:

@@ -1,6 +1,7 @@
 // Session viewer: play a recording frame by frame at its real timestamps, with the target
 // and an estimated gaze on a screen map, eye landmarks on the camera image, a seekable
-// timeline, plots, all per-frame metrics and the event log.
+// timeline, plots, all per-frame values, the evaluation metrics (per frame on the image and
+// for the whole session) and the event log.
 
 import { drawPlot, legendHtml, SeekBar, upperIndex } from './plots.js';
 
@@ -12,11 +13,13 @@ const EYE = {
   r: { outer: 0, inner: 1, top: 2, bottom: 3, iris: 4, ring: [5, 6, 7, 8] },
   l: { outer: 9, inner: 10, top: 11, bottom: 12, iris: 13, ring: [14, 15, 16, 17] },
 };
-const COLOURED = new Set(['label_valid', 'label_valid_face', 'face_found', 'target_visible', 'on_screen', 'qc_face_ok']);
+const COLOURED = new Set(['label_valid', 'label_valid_face', 'face_found', 'target_visible', 'on_screen', 'qc_face_ok',
+  'score_counted', 'score_dir_match', 'score_tile_match']);
 const GROUPS = [
+  ['Scores (this frame)', /^score_/],
   ['Frame', /^(frame_idx|t_ms|file|has_crops)$/],
   ['Target & label', /^(phase|block|trial|segment|target_|t_since|label_|attention|trial_aborted|paused|operator|on_screen|offscreen|aoi_)/],
-  ['Estimated gaze (viewer check)', /^(est_|iris_u|iris_v)/],
+  ['Estimated gaze', /^(est_|iris_u|iris_v)/],
   ['Face & head', /^(face_found|n_faces|head_|distance|iris_|ear_|blink)/],
   ['Gaze label (geometry)', /^gaze_/],
   ['Image quality', /^(face_lum|face_clip|face_crush|side_light|eye_sharp|frame_lum)/],
@@ -29,7 +32,7 @@ const S = {
   playing: false, speed: 1, wall0: 0, tPlay0: 0,
   imgs: new Map(), lastImg: null, lm: new Map(), lmPending: new Set(),
   mirror: true, eyes: true, gaze: true, trail: true, winS: 5, lastSlow: 0, urlTimer: null,
-  metricCells: new Map(), eventEls: [],
+  metricCells: new Map(), eventEls: [], blockRows: [], trialRows: [], estimator: null,
 };
 
 async function getJSON(url) {
@@ -42,13 +45,18 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const col = (name) => S.T?.cols[name];
 const val = (name, i = S.i) => S.T?.cols[name]?.[i] ?? null;
 const fmtS = (ms) => `${(ms / 1000).toFixed(3)} s`;
+const fmt = (v, d = 0) => (v == null ? '—' : Number(v).toFixed(d));
+const pct = (v) => (v == null ? '—' : `${(100 * v).toFixed(0)} %`);
+const hasMetrics = () => !!S.T?.metrics?.available;
 
 // ---------------------------------------------------------------------------------------
 // Loading
 
 async function init() {
   // Inside `pogbench collect` there is a home page; the standalone `pogbench view` has none.
-  fetch('/api/info').then((r) => { if (r.ok) $('#home-link').classList.remove('hidden'); }).catch(() => {});
+  fetch('/api/info').then((r) => {
+    if (r.ok) for (const id of ['#home-link', '#results-link']) $(id).classList.remove('hidden');
+  }).catch(() => {});
   wireControls();
   $('#seek-legend').innerHTML = legendHtml();
   const sessions = await getJSON(`${API}/sessions`);
@@ -65,9 +73,11 @@ async function init() {
     return o;
   }));
   const params = new URLSearchParams(location.search);
+  S.estimator = params.get('estimator');
   const want = params.get('session');
   sel.value = sessions.some((s) => s.session_id === want) ? want : sessions[0].session_id;
   sel.addEventListener('change', () => loadSession(sel.value));
+  $('#estimator').addEventListener('change', (e) => switchEstimator(e.target.value));
   await loadSession(sel.value, Number(params.get('frame')));
   if (params.get('autoplay') === '1') play();
 }
@@ -82,22 +92,12 @@ async function loadSession(sid, frame = NaN) {
   showBanner('Loading…');
   const [info, T, events] = await Promise.all([
     getJSON(`${API}/sessions/${sid}`),
-    getJSON(`${API}/sessions/${sid}/timeline`),
+    getJSON(timelineUrl(sid)),
     getJSON(`${API}/sessions/${sid}/events`),
   ]);
   S.info = info;
-  S.T = { n: T.n, cols: T.data, columns: T.columns, quick: T.quick_gaze, annotated: T.annotated };
   S.events = events;
-  hideBanner();
-  if (!T.annotated) {
-    showBanner(`Not annotated yet — only stimulus labels and live QC are shown. For eye landmarks, head pose, blinks
-      and the estimated gaze run <code>uv run pogbench annotate "${esc(info.folder)}"</code> and reload.`);
-  } else if (!T.quick_gaze) {
-    showBanner('Estimated gaze unavailable: too few frames with a detected face during fixations.');
-  }
-  renderChips();
-  renderFitInfo();
-  buildMetrics();
+  applyTimeline(T);
   buildEvents();
   buildBlockJump();
   $('#crops').classList.toggle('hidden', !info.has_crops);
@@ -106,6 +106,45 @@ async function loadSession(sid, frame = NaN) {
   let row = 0;
   if (Number.isFinite(frame)) row = rowForFrame(frame);
   setRow(row, { force: true });
+}
+
+function timelineUrl(sid) {
+  return `${API}/sessions/${encodeURIComponent(sid)}/timeline${S.estimator ? `?estimator=${encodeURIComponent(S.estimator)}` : ''}`;
+}
+
+/** Install one timeline response (frames, estimate, metrics) and rebuild what depends on it. */
+function applyTimeline(T) {
+  S.T = { n: T.n, cols: T.data, columns: T.columns, quick: T.quick_gaze, annotated: T.annotated, metrics: T.metrics,
+    estimators: T.estimators };
+  S.estimator = T.estimator;
+  const pick = $('#estimator');
+  pick.replaceChildren(...(T.estimators || []).map((e) => new Option(e.label, e.id, false, e.id === T.estimator)));
+  pick.closest('label').classList.toggle('hidden', !(T.estimators || []).length);
+  hideBanner();
+  const info = S.info;
+  if (!T.annotated) {
+    showBanner(`Not annotated yet — only stimulus labels and live QC are shown. For eye landmarks, head pose, blinks
+      and the estimated gaze run <code>uv run pogbench annotate "${esc(info.folder)}"</code> and reload.`);
+  } else if (!T.metrics?.available && !T.quick_gaze) {
+    showBanner(`Estimated gaze unavailable: ${esc(T.metrics?.reason || 'too few frames with a detected face during fixations')}.`);
+  } else if (!T.metrics?.available) {
+    showBanner(`Metrics unavailable: ${esc(T.metrics.reason)}. The orange dot is the rough per-session check instead.`);
+  }
+  renderChips();
+  renderFitInfo();
+  buildMetrics();
+  buildScores();
+}
+
+/** Show and score a different estimate for the same session, staying on the same frame. */
+async function switchEstimator(id) {
+  const frame = val('frame_idx');
+  S.estimator = id;
+  showBanner('Loading…');
+  const T = await getJSON(timelineUrl(S.sid));
+  applyTimeline(T);
+  S.seek.setData(S.T, S.events, Object.fromEntries(S.info.blocks.map((b) => [b.index, b.name])));
+  setRow(rowForFrame(frame), { force: true });
 }
 
 function rowForFrame(frame) {
@@ -130,10 +169,12 @@ function setRow(j, { fromPlay = false, force = false } = {}) {
   if (force || !fromPlay || now - S.lastSlow > 120) {
     S.lastSlow = now;
     renderMetrics();
+    renderScoresCursor();
     renderEventsCursor(!fromPlay);
     renderCrops();
     clearTimeout(S.urlTimer);
-    S.urlTimer = setTimeout(() => history.replaceState(null, '', `?session=${encodeURIComponent(S.sid)}&frame=${val('frame_idx')}`), 300);
+    S.urlTimer = setTimeout(() => history.replaceState(null, '', `?session=${encodeURIComponent(S.sid)}&frame=${val('frame_idx')}`
+      + (S.estimator ? `&estimator=${encodeURIComponent(S.estimator)}` : '')), 300);
   }
   prefetch();
 }
@@ -274,7 +315,26 @@ function updateHud(pts) {
   const line2 = `label ${val('label_valid') ? '✓ valid' : '✗ not valid'}`
     + (S.T.annotated ? `  ·  face ${val('face_found') ? '✓' : '✗'}  ·  blink ${val('blink') ? 'yes' : 'no'}` : '')
     + (pts === undefined ? '  ·  loading landmarks…' : '');
-  $('#hud').textContent = `${line1}\n${line2}`;
+  $('#hud').textContent = [line1, line2, ...frameScoreLines()].join('\n');
+}
+
+/** This frame's contribution to the session metrics, for the HUD on the camera image. */
+function frameScoreLines() {
+  if (!hasMetrics()) return [];
+  const note = val('score_note');
+  const head = note === 'scored' ? '● scored' : `○ not scored: ${note}`;
+  const bits = [];
+  const mm = val('score_error_mm');
+  if (mm != null) bits.push(`error ${fmt(mm)} mm · ${fmt(val('score_error_deg'), 1)}°`);
+  const tick = (m) => (m === true ? ' ✓' : m === false ? ' ✗' : '');
+  const classes = [];
+  const truth = val('score_dir_truth');
+  if (truth) classes.push(`third ${truth} → ${val('score_dir_estimate')}${tick(val('score_dir_match'))}`);
+  const tile = val('score_tile_truth');
+  if (tile) classes.push(`tile ${tile} → ${val('score_tile_estimate')}${tick(val('score_tile_match'))}`);
+  const aoi = val('score_aoi_truth');
+  if (aoi) classes.push(`picture ${aoi} → ${val('score_aoi_estimate') ?? '—'}`);
+  return [head, bits.join('  ·  '), classes.join('  ·  ')].filter(Boolean);
 }
 
 function renderScreen() {
@@ -308,6 +368,27 @@ function renderScreen() {
   ctx.strokeStyle = '#59636e';
   ctx.lineWidth = 1;
   ctx.strokeRect(x0 + 0.5, y0 + 0.5, drawW - 1, drawH - 1);
+  if (hasMetrics()) { // the 3 × 3 tiles of the tile metric (its columns are the direction metric's thirds)
+    const tileRect = (name) => {
+      const k = TILES.indexOf(name);
+      return k < 0 ? null : [X((k % 3) / 3), Y(Math.floor(k / 3) / 3), drawW / 3, drawH / 3];
+    };
+    const truth = tileRect(val('score_tile_truth'));
+    const est = val('score_tile_estimate') !== val('score_tile_truth') ? tileRect(val('score_tile_estimate')) : null;
+    if (truth) { ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(...truth); }
+    if (est) { ctx.fillStyle = 'rgba(255,159,28,0.14)'; ctx.fillRect(...est); }
+    ctx.strokeStyle = 'rgba(139,149,165,0.35)';
+    ctx.setLineDash([3, 4]);
+    for (const f of [1 / 3, 2 / 3]) {
+      ctx.beginPath();
+      ctx.moveTo(Math.round(X(f)) + 0.5, y0);
+      ctx.lineTo(Math.round(X(f)) + 0.5, y0 + drawH);
+      ctx.moveTo(x0, Math.round(Y(f)) + 0.5);
+      ctx.lineTo(x0 + drawW, Math.round(Y(f)) + 0.5);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
 
   // camera position (above the picture for a laptop)
   const [ox, oy] = meta.camera.offset_mm;
@@ -406,8 +487,10 @@ function renderScreen() {
   ctx.fillStyle = '#8b95a5';
   let cap = t[0] != null ? `target (${val('target_x_px')?.toFixed(0)}, ${val('target_y_px')?.toFixed(0)}) px` : 'no target on screen';
   if (e[0] != null && t[0] != null) {
-    const err = Math.hypot((e[0] - t[0]) * sc.width_mm, (e[1] - t[1]) * sc.height_mm);
-    cap += `  ·  estimate off by ${err.toFixed(0)} mm`;
+    const err = val('score_error_mm') ?? Math.hypot((e[0] - t[0]) * sc.width_mm, (e[1] - t[1]) * sc.height_mm);
+    const deg = val('score_error_deg');
+    cap += `  ·  estimate off by ${err.toFixed(0)} mm${deg != null ? ` (${deg.toFixed(1)}°)` : ''}`;
+    if (hasMetrics()) cap += val('score_counted') ? '  ·  scored' : '  ·  not scored';
   }
   ctx.fillText(cap, 2, cssH - 6);
 }
@@ -435,6 +518,9 @@ function renderPlots() {
   drawPlot($('#p-iris'), times, { ...base, blink: col('blink'), series: [
     { values: col('iris_u_r'), color: '#39c5cf' }, { values: col('iris_u_l'), color: '#58a6ff' }],
     empty: 'no eye landmarks (annotate the session)' });
+  drawPlot($('#p-err'), times, { ...base, floor: 0, shade: col('score_counted'), series: [
+    { values: col('score_error_mm'), color: '#ff9f1c' }],
+    empty: hasMetrics() ? 'no estimate here' : 'no metrics (annotate the session)' });
 }
 
 function renderClock() {
@@ -460,7 +546,17 @@ function renderChips() {
     [v ? (v.ok ? `valid · ${v.warnings.length} warnings` : `${v.errors.length} errors`) : 'not validated', v ? (v.ok ? 'ok' : 'bad') : 'warn'],
     [S.T.annotated ? 'annotated' : 'not annotated', S.T.annotated ? 'ok' : 'warn'],
   ];
-  if (q?.median_error_deg != null) chips.push([`estimate ≈ ${q.median_error_deg.toFixed(1)}° (${q.median_error_mm.toFixed(0)} mm)`, '']);
+  if (hasMetrics()) {
+    const err = spatial('evaluation', 'error_deg_median');
+    const mm = spatial('evaluation', 'error_mm_median');
+    if (err?.value != null) chips.push([`error ${err.value.toFixed(1)}° (${fmt(mm?.value)} mm)`, '']);
+    const d = S.T.metrics.direction;
+    if (d?.accuracy != null) chips.push([`direction ${pct(d.accuracy)}`, '']);
+    const tg = S.T.metrics.tiles;
+    if (tg?.accuracy != null) chips.push([`tile ${pct(tg.accuracy)}`, '']);
+  } else if (q?.median_error_deg != null) {
+    chips.push([`estimate ≈ ${q.median_error_deg.toFixed(1)}° (${q.median_error_mm.toFixed(0)} mm)`, '']);
+  }
   const sync = S.info.sync?.display_latency_ms_used;
   if (sync != null) chips.push([`display latency ${sync.toFixed(0)} ms`, '']);
   $('#chips').replaceChildren(...chips.map(([text, cls]) => {
@@ -473,6 +569,22 @@ function renderChips() {
 
 function renderFitInfo() {
   const q = S.T.quick;
+  if (hasMetrics()) {
+    const M = S.T.metrics;
+    const cal = M.model.calibration || {};
+    const n = spatial('evaluation', 'frames')?.value;
+    const how = M.model.name === 'blazegaze'
+      ? 'a small CNN pretrained on other people (WebEyeTrack), reading an eye-strip image + head pose'
+      : 'iris position + head angle → screen, a straight-line fit';
+    const fit = cal.frames ? `calibrated on this participant's calibration dots only (${cal.frames} frames, ${cal.points} points)`
+      : 'no calibration: the pretrained output as is';
+    $('#fit-info').textContent = `Estimated gaze = ${M.model.label}: ${how}; ${fit}. Scored against the displayed dots on `
+      + `${n != null ? n : 'the'} frames outside the calibration dots, with the same code and settings as \`pogbench evaluate\` `
+      + `(variant ${M.model.variant}; Session metrics below).`
+      + (M.model.name !== 'blazegaze' && !(S.T.estimators || []).some((e) => e.id.startsWith('blazegaze'))
+        ? ' For the BlazeGaze estimate run `uv run pogbench blazegaze data/raw` (needs `uv sync --extra train`).' : '');
+    return;
+  }
   $('#fit-info').textContent = q
     ? `Estimated gaze = ${q.method}, trained on ${q.trained_on} (${q.train_frames} frames), scored on ${q.scored_on} `
       + `(${q.test_frames} frames): median error ${q.median_error_mm?.toFixed(0)} mm`
@@ -533,6 +645,230 @@ function renderMetrics() {
 function applyMetricFilter() {
   const q = $('#metric-filter').value.trim().toLowerCase();
   for (const [name, { row }] of S.metricCells) row.style.display = !q || name.toLowerCase().includes(q) ? 'contents' : 'none';
+}
+
+// -- session metrics --------------------------------------------------------------------
+
+const BEHAVIOURAL = [['dwell_target_ms', 'Looking at target', 0, ' ms'], ['prop_target', 'Proportion on target', 2, ''],
+  ['latency_ms', 'First look (latency)', 0, ' ms'], ['coverage', 'Usable data', 2, '']];
+const DIR_ROWS = ['left', 'centre', 'right', 'off-screen'];
+const DIR_COLS = ['left', 'centre', 'right', 'off-screen', 'no prediction'];
+const DIR_SHORT = { 'off-screen': 'off', 'no prediction': 'none' };
+// metrics/direction.py TILES: row by row, top-left first
+const TILES = ['top', 'middle', 'bottom'].flatMap((r) => ['left', 'centre', 'right'].map((c) => `${r}-${c}`));
+const TILE_COLS = [...TILES, 'off-screen', 'no prediction'];
+const TILE_SHORT = { ...DIR_SHORT, ...Object.fromEntries(TILES.map((t) => [t, t.split('-').map((w) => w[0].toUpperCase()).join('')])) };
+
+function spatial(scope, metric) {
+  return S.T?.metrics?.spatial?.find((r) => r.scope === scope && r.metric === metric) || null;
+}
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else n.setAttribute(k, v);
+  }
+  n.append(...kids.filter((k) => k != null));
+  return n;
+}
+
+/** A labelled value; `help` is a plain-language explanation shown on hover. */
+function stat(label, value, help, cls = '') {
+  return [el('dt', { title: help, text: label }), el('dd', { class: cls, title: help, text: value })];
+}
+
+function unavailableRow(row) {
+  return el('p', { class: 'small muted', text: row ? `Unavailable: ${row.reason}` : 'Unavailable.' });
+}
+
+function buildScores() {
+  const box = $('#scores');
+  const M = S.T.metrics;
+  S.blockRows = [];
+  S.trialRows = [];
+  if (!M?.available) {
+    $('#scores-sub').textContent = '';
+    box.replaceChildren(el('p', { class: 'muted', text: M?.reason ? `No metrics: ${M.reason}.` : 'No metrics.' }));
+    return;
+  }
+  $('#scores-sub').textContent = `${M.model.label} vs the ${M.reference} · ${M.settings_status} settings`;
+  const cards = el('div', { class: 'score-cards' });
+
+  // Accuracy (computer-vision error)
+  const acc = el('div', { class: 'card' }, el('h3', { text: 'Accuracy (CV error)' }));
+  const med = spatial('evaluation', 'error_deg_median');
+  if (med?.value != null) {
+    const dl = el('dl');
+    const bx = spatial('evaluation', 'bias_x_px')?.value;
+    const by = spatial('evaluation', 'bias_y_px')?.value;
+    const cal = spatial('calibration (in-sample fit)', 'error_mm_median')?.value;
+    dl.append(
+      ...stat('Median error', `${fmt(spatial('evaluation', 'error_mm_median')?.value)} mm · ${fmt(med.value, 2)}° · ${fmt(spatial('evaluation', 'error_px_median')?.value)} px`,
+        'Typical distance between the estimate and the dot (half the scored frames are closer than this).'),
+      ...stat('Mean error (accuracy)', `${fmt(spatial('evaluation', 'accuracy_deg')?.value, 2)}°`,
+        'Average distance between the estimate and the dot, in degrees of visual angle.'),
+      ...stat('Bias (left/right)', bx == null ? '—' : `${bx >= 0 ? '+' : ''}${fmt(bx)} px ${bx >= 0 ? '(too far right)' : '(too far left)'}`,
+        'Average sideways offset: does the estimate always land to one side of the dot?'),
+      ...stat('Bias (up/down)', by == null ? '—' : `${by >= 0 ? '+' : ''}${fmt(by)} px ${by >= 0 ? '(too low)' : '(too high)'}`,
+        'Average vertical offset: does the estimate always land above or below the dot?'),
+      ...stat('Precision (jitter)', `${fmt(spatial('evaluation', 'precision_rms_s2s_deg')?.value, 2)}°`,
+        'How shaky the estimate is from one frame to the next while the eyes hold still (RMS sample-to-sample).'),
+      ...stat('Data loss', pct(spatial('evaluation', 'data_loss')?.value),
+        'Scored frames where the estimate was missing (blink, lost face).'),
+      ...stat('Frames scored', fmt(spatial('evaluation', 'frames')?.value),
+        'Settled dot frames with a face and no blink, outside the calibration dots.'),
+    );
+    acc.append(dl);
+    if (cal != null) acc.append(el('p', { class: 'small muted', text: `Calibration dots (what the estimate was fitted on, not a score): ${fmt(cal)} mm.` }));
+  } else acc.append(unavailableRow(med));
+  cards.append(acc);
+
+  // Direction (left / centre / right agreement)
+  const d = M.direction;
+  const dir = el('div', { class: 'card' }, el('h3', { text: 'Direction (left · centre · right)' }));
+  if (d?.outcome === 'ok') {
+    const dl = el('dl');
+    dl.append(
+      ...stat('Correct third', pct(d.accuracy), 'Frames where the estimate is in the same third of the screen as the dot (missing estimates count as wrong).'),
+      ...stat('Correct, when estimated', pct(d.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
+      ...stat('No estimate', pct(d.no_prediction_rate), 'Scored frames with no estimate (blink, lost face).'),
+      ...stat("Cohen's κ", fmt(d.kappa, 2), 'Agreement corrected for chance: 1 = perfect, 0 = no better than guessing. Psychologists use it for coder agreement.'),
+    );
+    const rows = DIR_ROWS.filter((r) => DIR_COLS.some((c) => d.matrix[r]?.[c]));
+    const table = el('table', { class: 'matrix' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'dot ↓ · est. →' }), ...DIR_COLS.map((c) => el('th', { title: c, text: DIR_SHORT[c] || c })))),
+      el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { text: DIR_SHORT[r] || r }),
+        ...DIR_COLS.map((c) => el('td', { class: r === c ? 'diag' : '', text: String(d.matrix[r]?.[c] ?? 0) }))))));
+    dir.append(dl, table, el('p', { class: 'small muted', text: 'Frame counts (off = off screen, none = no estimate). '
+      + 'The dashed lines on the screen view mark the thirds.' }));
+  } else dir.append(el('p', { class: 'small muted', text: `Unavailable: ${d?.reason || 'no direction result'}` }));
+  cards.append(dir);
+  cards.append(tilesCard(M.tiles));
+
+  // Timing (dot-onset lag)
+  const lag = spatial('dot onsets', 'onset_lag_ms');
+  const tim = el('div', { class: 'card' }, el('h3', { text: 'Timing' }));
+  if (lag?.value != null) {
+    const dl = el('dl');
+    dl.append(
+      ...stat('Dot-onset lag', `${fmt(lag.value)} ms`, 'How long after each dot jumps the estimate gets halfway to the new dot (median over jumps).'),
+      ...stat('Spread (IQR)', `${fmt(spatial('dot onsets', 'onset_lag_iqr_ms')?.value)} ms`, 'Middle 50 % range of the per-jump lags.'),
+      ...stat('Jumps timed', `${fmt(spatial('dot onsets', 'onset_jumps_timed')?.value)} of ${spatial('dot onsets', 'onset_jumps_timed')?.n ?? '?'}`,
+        'Dot jumps where the arrival could be timed; the others are left out, never guessed.'),
+    );
+    tim.append(dl, el('p', { class: 'small muted', text: `${lag.reason}. Includes the person's own reaction time (eyes take ~200–300 ms to move).` }));
+  } else tim.append(unavailableRow(lag));
+  cards.append(tim);
+
+  // Per block
+  const blocks = (M.spatial || []).filter((r) => r.scope.startsWith('block:') && r.metric === 'error_mm_median');
+  const blk = el('div', { class: 'card wide' }, el('h3', { text: 'Error per block' }));
+  if (blocks.length) {
+    const tbody = el('tbody');
+    for (const r of blocks) {
+      const name = r.scope.slice(6);
+      const scope = r.scope;
+      const tr = el('tr', { class: 'link', title: 'Jump to this block' },
+        el('th', { text: name }),
+        el('td', { text: fmt(spatial(scope, 'frames')?.value) }),
+        el('td', { text: `${fmt(r.value)} mm` }),
+        el('td', { text: `${fmt(spatial(scope, 'error_deg_median')?.value, 2)}°` }),
+        el('td', { text: pct(spatial(scope, 'data_loss')?.value) }));
+      tr.addEventListener('click', () => {
+        const ev = S.events.find((e) => e.event === 'block_start' && e.data?.name === name);
+        if (ev) { pause(); seekTime(ev.t_ms); }
+      });
+      S.blockRows.push([name, tr]);
+      tbody.append(tr);
+    }
+    blk.append(el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['block', 'frames', 'median error', 'degrees', 'data loss'].map((h) => el('th', { text: h })))), tbody));
+  } else blk.append(el('p', { class: 'small muted', text: 'No block has enough scored frames.' }));
+  cards.append(blk);
+
+  // Looking-time measures per picture trial (psychology)
+  const beh = el('div', { class: 'card wide' }, el('h3', { text: 'Looking-time measures (picture trials)' }));
+  if (M.behavioural.length) {
+    const tbody = el('tbody');
+    for (const t of M.behavioural) {
+      const cells = BEHAVIOURAL.map(([metric, , dp, unit]) => {
+        const r = t.rows.find((x) => x.metric === metric);
+        if (!r) return el('td', { text: '—' });
+        if (r.outcome === 'compared') return el('td', { text: `${fmt(r.reference_value, dp)} → ${fmt(r.prediction_value, dp)}${unit}` });
+        const short = r.outcome === 'not_compared' ? `${r.reference_outcome} / ${r.prediction_outcome}` : r.outcome.replaceAll('_', ' ');
+        return el('td', { class: 'muted', title: r.reason || '', text: short });
+      });
+      const tr = el('tr', { class: 'link', title: 'Jump to this trial' },
+        el('th', { text: `${t.trial} · ${t.condition} · ${t.target || ''}` }), ...cells);
+      tr.addEventListener('click', () => { pause(); seekTime(t.t_start_ms); });
+      S.trialRows.push([t, tr]);
+      tbody.append(tr);
+    }
+    beh.append(el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'trial' }), ...BEHAVIOURAL.map(([, h]) => el('th', { text: h })))), tbody),
+    el('p', { class: 'small muted', text: 'Each cell: displayed dot → estimate. Hover a grey cell for the reason. Against displayed '
+      + "targets, latency and true dwell need real gaze (hand coding or an eye tracker), so they show as unavailable." }));
+  } else beh.append(el('p', { class: 'small muted', text: M.trials_note }));
+  cards.append(beh);
+
+  const help = el('details', { class: 'score-help' }, el('summary', { text: 'What do these numbers mean?' }),
+    el('ul', {},
+      el('li', { text: 'Every number compares the orange estimate with the white dot, only on frames where the dot is a fair answer: '
+        + 'settled (eyes had time to land), face found, no blink, and not one of the calibration dots the estimate learned from.' }),
+      el('li', { text: 'The dots show where the person was asked to look, so this measures agreement with intended looking, not proof of where the eyes went.' }),
+      el('li', { text: 'Per frame: the camera image shows "scored" or why not, the error for that frame, the direction (dot third → estimate third) '
+        + 'and the tile (dot tile → estimate tile; on the screen view the dot\'s tile is shaded white, the estimate\'s orange when it differs). '
+        + 'The "Estimate error" plot shows it over time; scored frames are shaded green.' }),
+      el('li', { text: 'Agreement statistics across people (ICC, Bland–Altman, confidence intervals) need at least 5 participants: '
+        + 'uv run pogbench evaluate configs/experiments/recorded_sessions.yaml' })));
+  box.replaceChildren(cards, help);
+}
+
+/** The 3 × 3 tile version of the direction metric: which ninth of the screen holds the dot's centre vs the estimate. */
+function tilesCard(tg) {
+  const card = el('div', { class: 'card' }, el('h3', { text: 'Tiles (3 × 3 grid)' }));
+  if (tg?.outcome !== 'ok') {
+    card.append(el('p', { class: 'small muted', text: tg ? `Unavailable: ${tg.reason}`
+      : 'Unavailable: the server is running older code than this page. Restart `uv run pogbench collect` and reload.' }));
+    return card;
+  }
+  const dl = el('dl');
+  dl.append(
+    ...stat('Correct tile', pct(tg.accuracy), "Frames where the estimate is in the same tile as the dot's centre (missing estimates count as wrong)."),
+    ...stat('Correct, when estimated', pct(tg.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
+    ...stat('No estimate', pct(tg.no_prediction_rate), 'Scored frames with no estimate (blink, lost face).'),
+    ...stat("Cohen's κ", fmt(tg.kappa, 2), 'Agreement corrected for chance over the 9 tiles + off screen: 1 = perfect, 0 = no better than guessing.'),
+  );
+  const cells = TILES.map((t) => {
+    const row = tg.matrix[t] || {};
+    const n = Object.values(row).reduce((a, b) => a + b, 0);
+    if (!n) return el('div', { class: 'tile empty', title: `${t}: no scored dot in this tile` }, el('b', { text: '—' }));
+    const r = tg.recall[t] ?? 0;
+    const miss = Object.entries(row).filter(([p, c]) => p !== t && c > 0).sort((a, b) => b[1] - a[1])[0];
+    const title = `dot in ${t}: ${n} frames, estimate in the same tile ${pct(r)}`
+      + (miss ? `; most often instead: ${miss[0]} (${miss[1]})` : '');
+    return el('div', { class: 'tile', title, style: `background: color-mix(in srgb, var(--ok) ${Math.round(10 + 50 * r)}%, var(--panel))` },
+      el('b', { text: pct(r) }), el('span', { text: `${n} frames` }));
+  });
+  const rows = TILE_COLS.slice(0, -1).filter((r) => TILE_COLS.some((c) => tg.matrix[r]?.[c]));
+  const table = el('table', { class: 'matrix' },
+    el('thead', {}, el('tr', {}, el('th', { text: 'dot ↓ · est. →' }), ...TILE_COLS.map((c) => el('th', { title: c, text: TILE_SHORT[c] })))),
+    el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { title: r, text: TILE_SHORT[r] }),
+      ...TILE_COLS.map((c) => el('td', { class: r === c ? 'diag' : '', text: String(tg.matrix[r]?.[c] ?? 0) }))))));
+  card.append(dl, el('div', { class: 'tilegrid', title: 'Each tile: how often the estimate landed in the tile that held the dot' }, ...cells),
+    el('details', {}, el('summary', { class: 'small', text: 'All counts (dot tile → estimate tile)' }), table),
+    el('p', { class: 'small muted', text: "Each tile: of the scored frames with the dot's centre there, the share where the estimate was in the same tile. "
+      + 'The dashed lines on the screen view mark the tiles. Dots close to a line flip tile with a few mm of error.' }));
+  return card;
+}
+
+function renderScoresCursor() {
+  const name = val('block_name');
+  for (const [n, tr] of S.blockRows) tr.classList.toggle('current', n === name);
+  const t = val('t_ms');
+  for (const [trial, tr] of S.trialRows) tr.classList.toggle('current', t >= trial.t_start_ms && t < trial.t_end_ms);
 }
 
 // -- events -----------------------------------------------------------------------------
@@ -701,7 +1037,7 @@ function wireControls() {
     $(id).addEventListener('change', (e) => { S[key] = e.target.checked; if (S.T) setRow(S.i, { force: true }); });
   }
   const toggle = (id) => { const cb = $(id); cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); };
-  for (const p of ['#p-x', '#p-y', '#p-head', '#p-iris']) {
+  for (const p of ['#p-x', '#p-y', '#p-head', '#p-iris', '#p-err']) {
     $(p).addEventListener('click', (e) => {
       const r = e.target.getBoundingClientRect();
       const times = col('t_ms');

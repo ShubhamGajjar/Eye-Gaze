@@ -2,7 +2,9 @@ name: recorded_sessions
 description: >
   The recorded sessions in data/raw through the whole pipeline: displayed-target reference,
   the landmark baseline with personal calibration (raw and median-filtered), a leave-one-
-  participant-out population baseline, and diagnostics (geometry check, injected delay and jitter).
+  participant-out population baseline, WebEyeTrack's pretrained BlazeGaze (as published with its
+  affine calibration, with no calibration, and with a 2-number offset calibration; features from
+  `pogbench blazegaze`), and diagnostics (geometry check, injected delay and jitter).
 sessions: [data/raw]
 settings: configs/metrics/demonstration.yaml
 reference: {type: displayed_target}
@@ -10,6 +12,9 @@ predictions:
   - {model: landmark_ridge}
   - {model: landmark_ridge, filter: {name: median, window_ms: 100}}
   - {model: landmark_ridge, mode: population, calibration: offset}
+  - {model: blazegaze}
+  - {model: blazegaze, params: {calibration: none}}
+  - {model: blazegaze, params: {calibration: none}, calibration: offset}
   - {model: geometry_check}
   - {model: noisy_oracle, params: {delay_ms: 100}}
   - {model: noisy_oracle, params: {jitter_px: 40}}

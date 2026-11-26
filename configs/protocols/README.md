@@ -12,7 +12,8 @@ uv run pogbench protocols my_protocol --width 1512 --height 982 --px-per-mm 5
 
 Block types: `sync_flash`, `fixation` (grid / random / points), `saccade`, `head_motion`,
 `look_away`, `aoi`, `break`. Targets are always static dots (no moving target, no keyboard
-task for participants).
+task for participants). The built-ins use neither `look_away` (off-screen arrows) nor `aoi`
+(named pictures) — both were removed on request; add them in a custom protocol if needed.
 
 Useful fields for short, one-go sessions: `defaults.card_ms` (cards after the first continue
 by themselves after at least that many ms, longer if the text needs it at `defaults.read_wpm`

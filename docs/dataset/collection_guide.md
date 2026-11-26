@@ -37,8 +37,9 @@ Use **Google Chrome** (or Edge). Safari and Firefox mostly work but are not test
 uv run pogbench collect      # opens the home page at http://localhost:8765
 ```
 
-The home page lists every recording with its checks and has two entry points: **Record**
-(the steps below) and **View** (the viewer described under "Afterwards").
+The home page lists every recording with its checks and has three entry points: **Record**
+(the steps below), **View** (the viewer described under "Afterwards") and **Results** (every
+recording scored with every estimate, also under "Afterwards").
 
 1. **Participant** — code, age group, consent level, protocol (`adult_standard` ~1 min,
    `child_friendly` ~30 s, `quick_check` ~30 s test), device code (one per laptop, e.g. `shubham-mbp-m5`).
@@ -52,8 +53,7 @@ The home page lists every recording with its checks and has two entry points: **
    Blinking is fine (it pauses the timer, never restarts it). Hints say what to change. "Distance looks wrong?" lets you calibrate it once at 50 cm.
 5. **Record** — full screen, in one go: press `Space` once on the first card, then it runs by
    itself with no breaks, easy to hard (big dots on a grid → dots anywhere → quick jumps →
-   small dots along the edges → head turns → find the named picture →
-   final check). Later cards stay up long enough to read, then disappear on their own. Every
+   small dots along the edges → head turns → final check). Later cards stay up long enough to read, then disappear on their own. Every
    dot is still; the participant only looks. Operator keys: `Esc` pause, `N` toggle "not
    looking" (children), `Space` skips a card early.
    **Head position:** right after the first card a centre dot shows for ~1.5 s while the
@@ -80,10 +80,32 @@ recorder's Done screen). Teammates who only browse data can run `uv run pogbench
 The viewer plays the frames at their real timestamps (`Space`, `←`/`→` one frame,
 `[`/`]` jump between target onsets). Next to the camera frame it draws the target on a map of
 the screen, and — once annotated — the eye landmarks, the expected gaze arrow, and an
-**estimated gaze dot** from a quick per-session fit (calibration block → validation block).
-If the orange estimate follows the white target, frames, timestamps and labels agree. All
-per-frame metrics are listed on the right; the timeline shows phases, valid labels, face
-detection, blinks and events, and every event in the list is clickable.
+**estimated gaze dot**: BlazeGaze with an offset calibration once `uv run pogbench blazegaze
+data/raw` has run, otherwise the `landmark_ridge` baseline; the **Estimate** menu switches
+between them (and BlazeGaze without calibration). Every option is calibrated, if at all, on this
+person's calibration dots only. If the orange estimate follows the white target, frames,
+timestamps and labels agree. All per-frame values are listed on the right; the timeline shows phases,
+valid labels, face detection, blinks and events, and every event in the list is clickable.
+
+**Metrics.** Each camera frame shows whether it is scored (or why not), its error in mm and
+degrees, its direction (dot's third of the screen → estimate's third) and its tile (the screen
+view is cut into a 3 × 3 grid by dashed lines; dot's tile → estimate's tile, shaded white and
+orange on the screen view), and the "Estimate error" plot shows the error over time. **Session metrics** below the timeline give the same
+numbers `pogbench evaluate` reports for the chosen estimate on this session (same code and
+demonstration settings): median and mean error, bias, precision (jitter), data loss, per-block
+error, left/centre/right agreement with Cohen's κ, the same on the 3 × 3 tiles (with the share
+correct per tile; viewer only for now), dot-onset lag, and the looking-time
+measures for sessions with picture trials. Statistics across people (ICC, Bland–Altman,
+confidence intervals) need at least 5 participants and stay in the pipeline report.
+
+**Results** (home page, or `/results`) puts the estimates side by side over all annotated
+recordings: pick two (default BlazeGaze + offset vs the baseline) and a measure (error in mm or
+degrees, correct tile, correct third, κ, jitter, onset lag, data loss) to see both medians, how
+many recordings each wins, and one row per recording with both values; below, a table of every
+estimate on every measure (medians over the recordings where all of them could run) and the
+chosen measure per recording. Click a recording to open it in the viewer with that estimate. The
+numbers are the viewer's (same code and settings); recordings are not people, so two recordings
+of one person both count.
 
 ## Children
 

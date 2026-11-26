@@ -64,7 +64,7 @@ def test_runs_in_one_go(name):
 def test_adult_session_goes_from_easy_to_hard():
     sched = compile_protocol(list_protocols()["adult_standard"], SCREENS[0], seed=0)
     types = [b["type"] for b in sched["blocks"] if b["type"] != "sync_flash"]
-    assert types == ["fixation", "fixation", "saccade", "fixation", "head_motion", "aoi", "fixation"]
+    assert types == ["fixation", "fixation", "saccade", "fixation", "head_motion", "fixation"]
     assert sched["blocks"][1]["role"] == "calibration" and sched["blocks"][-2]["role"] == "validation"
     radius = {b["name"]: {s.get("radius_mm") for t in b["trials"] for s in t["segments"] if s["kind"] == "hold"}
               for b in sched["blocks"]}
@@ -93,6 +93,14 @@ def test_no_off_screen_arrow_task_in_builtins(name):
     """Removed on request: the left/right look-away arrows made people turn their neck."""
     sched = compile_protocol(list_protocols()[name], SCREENS[0], seed=0)
     assert not any(b["type"] == "look_away" for b in sched["blocks"])
+
+
+@pytest.mark.parametrize("name", sorted(list_protocols()))
+def test_no_picture_task_in_builtins(name):
+    """Removed on request: the named-picture task (star, heart, ball, ...) is not in the built-ins.
+    The ``aoi`` block type still works in custom protocols."""
+    sched = compile_protocol(list_protocols()[name], SCREENS[0], seed=0)
+    assert not any(b["type"] == "aoi" for b in sched["blocks"])
 
 
 def test_no_head_check_right_before_head_motion():

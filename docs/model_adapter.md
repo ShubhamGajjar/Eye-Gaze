@@ -57,6 +57,7 @@ is allowed), any calibration and its frames.
 | Name | What it is |
 |---|---|
 | `landmark_ridge` | **Baseline, not B's model:** ridge regression from iris position between the eye corners and head yaw/pitch to the screen (the viewer's quick-check features); personal calibration or a population map. A floor a real model should beat |
+| `blazegaze` | WebEyeTrack's pretrained BlazeGaze (Davalos et al. 2025, MIT; weights pinned in `collect/assets.py`): eye-strip CNN + head pose → screen point. `pogbench blazegaze` computes the eye embeddings once per session (torch); the adapter runs the small head in NumPy. `calibration: affine` (default, WebEyeTrack's own) or `none` (pretrained output; add the pipeline's `calibration: offset` for a 2-number calibration). Trained on public datasets only |
 | `geometry_check` | Diagnostic: replays the dataset's gaze labels through the image-model path; must be ≈ 0 px |
 | `noisy_oracle` | Diagnostic: the reference plus a declared offset, delay, jitter or dropout |
 

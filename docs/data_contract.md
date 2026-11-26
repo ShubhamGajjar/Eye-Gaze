@@ -14,7 +14,7 @@ data/raw/<session_id>/
   stimulus.csv     one row per display refresh: what target was drawn where
   events.csv       onsets, cues, operator keys, pauses, ...
   live_qc.csv      browser face tracking during recording (~10 Hz), optional
-  aois.json        object layouts of the AOI trials
+  aois.json        object layouts of the AOI trials (none in the built-in protocols)
   validation.json  written by `pogbench validate`
 ```
 

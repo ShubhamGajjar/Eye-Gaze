@@ -82,7 +82,8 @@ per-frame distance, 52 blendshapes (blinks, squints, eye-look coefficients), eye
 ratio, face exposure and side-light ratio, eye-region sharpness, normalized face and eye
 crops with normalized gaze angles (MPIIFaceGaze / ETH-XGaze compatible), on/off-screen labels
 with direction (only from custom protocols with a look-away block; the built-ins have none),
-instructed AOIs with spoken-cue onsets (QLAB-style), saccade
+instructed AOIs with spoken-cue onsets (QLAB-style; only from custom protocols with an `aoi`
+block, the built-ins have none), saccade
 and dot onsets for latency and lag measures, and the display-camera latency.
 
 ## Known limitations

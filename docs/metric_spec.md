@@ -117,6 +117,14 @@ with the nearest prediction within `spatial.max_pair_dt_ms`. Across sessions the
 in frames and accuracy is averaged per participant (CIs need ≥ 5 people). `direction.boundary_margin`
 (demonstration choice, default 0) leaves out reference frames that close to a third's edge.
 
+**3 × 3 tiles (`grid="tiles"`).** The same outputs with the screen also cut into thirds by height:
+nine tiles (`top-left`, `top-centre`, … `bottom-right`) plus off-screen and no prediction. The
+reference class is the tile holding the dot's centre, the prediction's is the tile holding the
+estimate; a tile's column is always the third above. `boundary_margin` then also drops frames
+that close (as a fraction of the height) to the two lines across. Shown in the viewer (per frame
+and per session); not yet a row in the `pogbench evaluate` report. Dots placed near a line (the
+edge dots at 30 % / 70 % are ~3 % of the screen from it) flip tile with a few millimetres of error.
+
 **Hand-calculated case (worked example, 180 frames at 100 ms):**
 
 | reference ↓ / predicted → | left | centre | right | off-screen | no prediction |

@@ -307,4 +307,3 @@ frame_idx,t_ms,t_source,t_callback_ms,media_time_s,presented_frames,width,height
 305,26261.428,rvfc_captureTime,26265.428,26.2614,306,160,120,frames/000305.jpg
 306,26344.493,rvfc_captureTime,26348.493,26.3445,307,160,120,frames/000306.jpg
 307,26428.131,rvfc_captureTime,26432.131,26.4281,308,160,120,frames/000307.jpg
-308,26511.453,rvfc_captureTime,26515.453,26.5115,309,160,120,frames/000308.jpg

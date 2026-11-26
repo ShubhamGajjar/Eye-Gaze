@@ -128,3 +128,125 @@ def test_annotated_session_gets_landmarks_and_estimate(viewer):
     info = client.get(f"/api/view/sessions/{root.name}").json()
     assert info["has_landmarks"] and info["has_crops"]
     assert client.get(f"/api/view/sessions/{root.name}/crop/face/{t['data']['frame_idx'][0]}").status_code == 200
+
+
+def _annotate_synthetic(root, derived_root):
+    """Write what `pogbench annotate` would, for a simulated session: real stimulus labels, a
+    face in every frame, and iris landmarks that follow the dot (so the baseline can learn them)."""
+    import json
+
+    from pogbench.data.sessions import load_session
+    from pogbench.preprocess.labels import frame_labels
+
+    s = load_session(root)
+    lab = frame_labels(s).sort_values("t_ms").reset_index(drop=True)
+    tx = lab["target_x_norm"].fillna(0.5).to_numpy()
+    ty = lab["target_y_norm"].fillna(0.5).to_numpy()
+    lm = np.zeros((len(lab), 478, 3), np.float32)
+    for (o, i, c), sign in (((33, 133, 468), 1), ((263, 362, 473), -1)):
+        lm[:, o, :2] = [0.4 + 0.1 * (sign < 0), 0.5]
+        lm[:, i, :2] = [0.45 + 0.1 * (sign < 0), 0.5]
+        lm[:, c, 0] = lm[:, o, 0] + (0.2 + 0.6 * tx) * 0.05
+        lm[:, c, 1] = 0.5 + (ty - 0.5) * 0.01
+    lab = lab.assign(face_found=True, blink=False, head_yaw_deg=0.0, head_pitch_deg=0.0, distance_mm=550.0)
+    lab["label_valid_face"] = lab["label_valid"]
+    out = derived_root / s.session_id
+    out.mkdir(parents=True)
+    lab.to_parquet(out / "labels.parquet", index=False)
+    np.save(out / "landmarks.npy", lm)
+    (out / "annotate.json").write_text(json.dumps({"session_id": s.session_id}), encoding="utf-8")
+
+
+def test_unannotated_session_says_how_to_get_metrics(viewer):
+    client, root, _ = viewer
+    m = client.get(f"/api/view/sessions/{root.name}/timeline").json()["metrics"]
+    assert not m["available"] and "annotate" in m["reason"]
+
+
+def test_viewer_metrics_are_the_pipelines_and_add_up_from_the_frames(viewer):
+    from pogbench.viewer.metrics import CALIBRATION_NOTE, SCORED
+
+    client, root, paths = viewer
+    _annotate_synthetic(root, paths.derived)
+    t = client.get(f"/api/view/sessions/{root.name}/timeline").json()
+    m, d = t["metrics"], t["data"]
+    assert m["available"] and m["model"]["name"] == "landmark_ridge" and m["model"]["mode"] == "personal"
+    assert m["settings_status"] == "demonstration"  # configs/metrics/demonstration.yaml, as in `evaluate`
+    spatial = {(r["scope"], r["metric"]): r for r in m["spatial"]}
+    assert spatial[("evaluation", "error_mm_median")]["value"] < 5  # the iris follows the dot exactly
+
+    counted = np.array(d["score_counted"], bool)
+    role = np.array([r or "" for r in d["block_role"]], object)
+    note = np.array(d["score_note"], object)
+    assert counted.any() and not (counted & (role == "calibration")).any()  # never scored on its own fit
+    assert set(note[role == "calibration"]) - {CALIBRATION_NOTE, "eyes still moving to the new dot (settling)",
+                                               "dot shown, not used as a label", "no dot on screen"} == set()
+    assert (note[counted] == SCORED).all()
+    # the session's numbers are the per-frame scores aggregated, frame for frame
+    err = np.array([np.nan if v is None else v for v in d["score_error_px"]])
+    assert np.nanmedian(err[counted]) == pytest.approx(spatial[("evaluation", "error_px_median")]["value"], abs=0.01)
+    assert int(counted.sum()) == spatial[("evaluation", "frames")]["value"]
+    match = [v for v in d["score_dir_match"] if v is not None]
+    assert len(match) == m["direction"]["frames"]
+    assert np.mean(match) == pytest.approx(m["direction"]["accuracy"])
+    tiles = [v for v in d["score_tile_match"] if v is not None]  # the 3 × 3 version adds up the same way
+    assert len(tiles) == m["tiles"]["frames"] == m["direction"]["frames"]
+    assert np.mean(tiles) == pytest.approx(m["tiles"]["accuracy"]) and m["tiles"]["grid"] == "tiles"
+    tile_cols = [t.split("-")[1] for t in d["score_tile_truth"] if t is not None and t != "off-screen"]
+    assert tile_cols == [t for t in d["score_dir_truth"] if t is not None and t != "off-screen"]
+    assert m["behavioural"] == [] and "No picture (AOI) trials" in m["trials_note"]  # quick_check has none
+
+
+def test_viewer_defaults_to_blazegaze_when_features_exist(viewer):
+    """With BlazeGaze features the default estimate is BlazeGaze + offset; others stay selectable."""
+    import json
+
+    from pogbench.collect.assets import blazegaze_model_path
+    from pogbench.models.blazegaze.features import FEATURES_FILE, weights_sha256
+
+    weights = blazegaze_model_path(get_paths().cache, download=False)
+    if not weights.is_file():
+        pytest.skip("run `pogbench fetch-assets`")
+    client, root, paths = viewer
+    _annotate_synthetic(root, paths.derived)
+    lab = pd.read_parquet(paths.derived / root.name / "labels.parquet")
+    rng = np.random.default_rng(0)
+    np.savez_compressed(paths.derived / root.name / FEATURES_FILE, frame_idx=lab["frame_idx"].to_numpy(),
+                        t_ms=lab["t_ms"].to_numpy(), ok=np.ones(len(lab), bool),
+                        embedding=rng.normal(0, 0.3, (len(lab), 512)).astype(np.float32),
+                        head_vector=np.tile([0.0, 0.0, -1.0], (len(lab), 1)),
+                        face_origin_cm=np.tile([0.0, 0.0, 60.0], (len(lab), 1)),
+                        manifest=np.array(json.dumps({"weights_sha256": weights_sha256(weights)})))
+    t = client.get(f"/api/view/sessions/{root.name}/timeline").json()
+    assert t["estimator"] == "blazegaze_offset" and t["metrics"]["available"]
+    assert t["metrics"]["model"]["variant"] == "blazegaze(calibration=none)+calibrated:offset"
+    assert [e["id"] for e in t["estimators"]] == ["blazegaze_offset", "blazegaze_affine", "blazegaze_raw", "landmark_ridge"]
+    base = client.get(f"/api/view/sessions/{root.name}/timeline?estimator=landmark_ridge").json()
+    assert base["estimator"] == "landmark_ridge" and base["metrics"]["model"]["name"] == "landmark_ridge"
+    assert client.get(f"/api/view/sessions/{root.name}/timeline?estimator=nope").status_code == 400
+
+
+def test_results_page_compares_every_estimator_with_the_viewers_numbers(viewer, paths):
+    """/api/view/compare: one row per session; each estimator's numbers are the viewer's own."""
+    client, root, _ = viewer
+    other = simulate_session(paths.raw, "quick_check", seed=5, participant_id="V02")  # never annotated
+    _annotate_synthetic(root, paths.derived)
+    c = client.get("/api/view/compare").json()
+    assert {m["id"] for m in c["metrics"]} >= {"error_mm", "tile_accuracy", "direction_accuracy", "onset_lag_ms"}
+    assert [e["id"] for e in c["estimators"]][-1] == "landmark_ridge" and all(e["short"] for e in c["estimators"])
+    rows = {r["session_id"]: r for r in c["sessions"]}
+    assert rows[other.name]["results"] is None and "annotate" in rows[other.name]["reason"]
+
+    res = rows[root.name]["results"]
+    base = res["landmark_ridge"]
+    assert base["available"] and base["values"]["error_mm"] < 5  # the iris follows the dot exactly
+    if not res["blazegaze_offset"]["available"]:  # no BlazeGaze features in this folder
+        assert "pogbench blazegaze" in res["blazegaze_offset"]["reason"]
+    m = client.get(f"/api/view/sessions/{root.name}/timeline", params={"estimator": "landmark_ridge"}).json()["metrics"]
+    spatial = {(r["scope"], r["metric"]): r["value"] for r in m["spatial"]}
+    assert base["values"]["error_mm"] == pytest.approx(spatial[("evaluation", "error_mm_median")])
+    assert base["values"]["tile_accuracy"] == pytest.approx(m["tiles"]["accuracy"])
+    assert base["values"]["direction_kappa"] == pytest.approx(m["direction"]["kappa"])
+    assert base["frames"] == spatial[("evaluation", "frames")]
+    assert client.get("/api/view/compare").json() == c  # cached until a file changes
+

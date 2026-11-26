@@ -43,9 +43,12 @@ def test_protocols_and_info(paths):
     assert client.get("/api/info").json()["data_dir"] == str(paths.data)
     home = client.get("/")
     assert home.status_code == 200 and 'href="/record"' in home.text and 'href="/viewer/"' in home.text
+    assert 'href="/results"' in home.text
     record = client.get("/record")
     assert record.status_code == 200 and 'id="setup-form"' in record.text
-    for asset in ("main.js", "home.js"):
+    results = client.get("/results")
+    assert results.status_code == 200 and "/static/js/results.js" in results.text
+    for asset in ("main.js", "home.js", "results.js"):
         assert client.get(f"/static/js/{asset}").status_code == 200
 
 

@@ -264,7 +264,7 @@ def _cache_key(spec: dict[str, Any], inp: SessionInputs, model: Any, params: dic
         parts["adapter"] = dataclasses.asdict(adapter)  # image models: version, weights hash, training data
     if inp.derived is not None:
         parts["labels"] = sha256_file(inp.derived.labels_path)
-        for name in ("landmarks.npy", "normalizing_rotation.npy", "annotate.json"):
+        for name in ("landmarks.npy", "normalizing_rotation.npy", "annotate.json", "blazegaze.npz"):
             if (inp.derived.root / name).is_file():
                 parts[name] = sha256_file(inp.derived.root / name)
     if spec.get("model") in {"noisy_oracle"} and inp.reference is not None:

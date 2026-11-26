@@ -176,6 +176,38 @@ def annotate(
                    f"{summary['valid_labels_with_face']} (with face) → {out}")
 
 
+@app.command()
+def blazegaze(
+    sessions: SessionArgs,
+    force: bool = typer.Option(False, help="Redo sessions that already have BlazeGaze features"),
+    device: str = typer.Option("", help="torch device (default: cuda > mps > cpu)"),
+    data_dir: DataDir = None,
+) -> None:
+    """BlazeGaze eye embeddings for each session (WebEyeTrack's pretrained model; needs
+    `uv sync --extra train`). The `blazegaze` model then scores without torch."""
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        typer.echo("BlazeGaze needs PyTorch: uv sync --extra train", err=True)
+        raise typer.Exit(1) from None
+    from pogbench.collect.assets import blazegaze_model_path, face_model_path
+    from pogbench.models.blazegaze.features import extract_session, load_features
+    from pogbench.validate import find_sessions
+
+    paths = get_paths(data_dir).ensure()
+    model_json, face = blazegaze_model_path(paths.cache), face_model_path(paths.cache)
+    for s in find_sessions(sessions):
+        typer.echo(f"{s.name}")
+        try:
+            out = extract_session(s, paths.derived, model_json, face, device=device or None, force=force,
+                                  progress=lambda i, n: typer.echo(f"  {i}/{n}", nl=True))
+        except ValueError as exc:
+            typer.echo(f"  skipped: {exc}")
+            continue
+        m = load_features(out.parent)["manifest"]
+        typer.echo(f"  inputs for {m['frames_ok']}/{m['frames']} frames on {m['device']} → {out}")
+
+
 @export_app.command("kaggle")
 def export_kaggle_cmd(
     sessions: SessionArgs,

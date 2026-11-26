@@ -68,8 +68,8 @@ def test_simulated_recording_runs_and_explains_what_is_missing(sim_root, tmp_pat
     summary = json.loads((run / "summary.json").read_text())
     assert summary["sessions"][0]["status"] == "accepted"
     notes = " ".join(summary["notes"][summary["sessions"][0]["session"]])
-    # quick_check (contract 1.1) has an AOI trial, but without annotation there is no reference
-    assert "not annotated" in notes and "reference unavailable" in notes and "no AOI trials" not in notes
+    # quick_check has no picture (AOI) task, and without annotation there is no reference either
+    assert "not annotated" in notes and "reference unavailable" in notes and "no AOI trials" in notes
     assert all(not p["available"] and "annotate" in p["reason"] for p in summary["predictions"])
 
 

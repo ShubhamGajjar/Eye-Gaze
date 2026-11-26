@@ -31,7 +31,9 @@ per_metric: {}
 # "Directionally correct": each frame is classed left / centre / right third of the screen, or
 # off-screen, for the reference and the prediction (confusion matrix + accuracy + Cohen's kappa).
 # boundary_margin leaves out reference frames this close (fraction of the screen width) to the
-# edge of a third, where one pixel of error flips the class; 0 scores every frame.
+# edge of a third, where one pixel of error flips the class; 0 scores every frame. The viewer
+# also shows a 3 x 3 tile version (thirds by height too); there the margin also applies to the
+# two lines across, as a fraction of the screen height.
 direction:
   boundary_margin: 0.0
 

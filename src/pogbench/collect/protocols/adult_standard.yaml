@@ -3,12 +3,12 @@
 # and continue by themselves; after each one the recorder checks the head is back where it
 # was at the start. Every dot is still: it appears, stays, and the next one appears elsewhere.
 name: adult_standard
-version: 3
+version: 4
 profile: adult
 description: >
   About 1 minute in one go, easy to hard: big dots on a 3×3 grid, dots anywhere, quick
-  jumps from the centre, small dots along the edges, head turns while watching a dot,
-  finding a named picture, and a 5-dot final check.
+  jumps from the centre, small dots along the edges, head turns while watching a dot, and a
+  5-dot final check.
 
 defaults:
   background: "#404040"
@@ -40,7 +40,7 @@ blocks:
   - type: fixation
     name: random_points
     role: train
-    layout: {random: 8}
+    layout: {random: 10}
     dwell_ms: 1000
     instructions: ""
 
@@ -48,7 +48,7 @@ blocks:
   - type: saccade
     name: saccades
     role: train
-    n_trials: 5
+    n_trials: 7
     center_ms: [400, 700]
     target_ms: 800
     instructions: ""
@@ -57,7 +57,7 @@ blocks:
   - type: fixation
     name: small_edge_points
     role: train
-    layout: {points: [[0.3, 0.06], [0.7, 0.06], [0.94, 0.3], [0.7, 0.94], [0.3, 0.94], [0.06, 0.7]]}
+    layout: {points: [[0.3, 0.06], [0.7, 0.06], [0.94, 0.3], [0.94, 0.7], [0.7, 0.94], [0.3, 0.94], [0.06, 0.7], [0.06, 0.3]]}
     dwell_ms: 1000
     target_radius_mm: 2.5
     instructions: ""
@@ -70,15 +70,6 @@ blocks:
     instructions: ""
     steps:
       - {text: "Eyes on the dot. Now slowly move your head around.", duration_ms: 5000}
-
-  # Level 6: find the picture the voice names (QLAB-style AOI, 2 then 4 objects)
-  - type: aoi
-    name: aoi_cued
-    n_trials: 3
-    n_objects: [2, 4]
-    preview_ms: 600
-    look_ms: 1800
-    instructions: ""       # the spoken cue says what to do ("Look at the star.")
 
   # Final check: separate points, never used for fitting
   - type: fixation

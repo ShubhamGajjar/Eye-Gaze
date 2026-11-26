@@ -79,12 +79,27 @@ def test_malformed_layouts_are_rejected(example_root, tmp_path):
         trials_from_session(load_session(copy))
 
 
+# The built-in sessions have no picture task any more (removed on request); custom protocols can.
+AOI_PROTOCOL = """name: aoi_trials
+version: 1
+profile: adult
+blocks:
+  - {type: sync_flash, name: sync_start, flashes: 1, instructions: "Start."}
+  - {type: fixation, name: calibration_5pt, role: calibration, layout: {grid: [3, 3]}, dwell_ms: 900}
+  - {type: aoi, name: aoi_cued, n_trials: 3, n_objects: [2, 4], preview_ms: 600, look_ms: 1800}
+  - {type: sync_flash, name: sync_end, flashes: 1}
+"""
+
+
 def test_simulated_aoi_session_without_cue_spoken(tmp_path):
     """The simulator logs cue_on but not cue_spoken: trials build, the default anchor is missing."""
-    root = simulate_session(tmp_path, "adult_standard", seed=3, camera_size=(64, 48), fps=4.0)
+    proto = tmp_path / "aoi_trials.yaml"
+    proto.write_text(AOI_PROTOCOL, encoding="utf-8")
+    root = simulate_session(tmp_path / "raw", str(proto), seed=3, camera_size=(64, 48), fps=4.0)
     s = load_session(root)
     trials = trials_from_session(s)
-    expected = sum(b.n_trials for b in load_protocol("adult_standard").blocks if b.type == "aoi")
+    expected = sum(b.n_trials for b in load_protocol(proto).blocks if b.type == "aoi")
+    assert expected == 3
     assert len(trials) == expected and all(t.target in {a.aoi_id for a in t.aois} for t in trials)
     assert {t.condition for t in trials} == {"learning", "recall"}
     assert all(t.anchor_ms is None for t in trials)

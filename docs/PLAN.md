@@ -203,12 +203,27 @@ Decided while building the dataset workstream (A):
   key. Data contract 1.1.
 - **Short sessions in one go.** `adult_standard` is ~1 minute, `child_friendly` ~30 s and
   `quick_check` ~30 s, each a single run without breaks: one card to start, then levels from
-  easy to hard (grid → random dots → jumps → small edge dots → head turns → named picture →
-  validation; children skip the hardest). More, shorter sessions from more people instead of
+  easy to hard (grid → random dots → jumps → small edge dots → head turns → validation;
+  children skip the hardest). More, shorter sessions from more people instead of
   a few long ones; cards after the first continue by themselves.
 - **No off-screen look-away task in the built-in sessions.** The left/right arrow cues made
   participants turn their neck; removed on request. Consequence: our recordings carry no
   instructed off-screen frames, so on/off-screen scoring (§1.3) needs another source (EVE,
   hand-coding, or a custom protocol — the `look_away` block type still exists).
+- **No named-picture (AOI) task in the built-in sessions.** The star / heart / ball pictures with
+  a spoken cue were removed on request (2026-11-26); the freed time went to more dots.
+  Consequence: new built-in recordings have no AOI trials, so the behavioural measures (looking
+  time to target, first-look latency, §1.2) are *unavailable* on them and the report says so.
+  They still run on EVE, synthetic sessions, the worked example and custom protocols with an
+  `aoi` block (e.g. a separate behavioural protocol with 24–32 trials).
 - **Stimulus log.** Besides `events.csv`, the recorder writes `stimulus.csv` (target position on
   every display refresh) — this is what frame labels are interpolated from.
+- **First pretrained model: BlazeGaze (WebEyeTrack, 2025).** Added on request (2026-11-26) before
+  B's choices, because its trained weights are public (MIT) and it fits our setup: MediaPipe
+  landmarks, an eye-strip image + head pose, a screen point out, and a 9-point calibration. The
+  TF.js weights run in PyTorch (matches TensorFlow.js to 1e-6); the authors' preprocessing is
+  copied unchanged. On the 9 annotated recordings (median over sessions, displayed dots):
+  baseline ridge 4.4°, BlazeGaze uncalibrated 3.0°, with its affine calibration 2.5°, with an
+  offset calibration 2.3° — it holds up on short sessions where the per-person ridge falls apart.
+  It becomes the viewer's default estimate; the baseline stays as the floor. MPIIFaceGaze stays
+  the dataset for reproducing a published number (BlazeGaze reports 4.56 cm on it).

@@ -2,6 +2,7 @@
 
 ```bash
 uv run pogbench annotate data/raw                                    # stage 4 (once per session)
+uv run pogbench blazegaze data/raw                                   # BlazeGaze features (once per session; --extra train)
 uv run pogbench evaluate configs/experiments/recorded_sessions.yaml  # stages 1–10 → runs/recorded_sessions/
 uv run pogbench evaluate data/raw/<session>                          # quick run with the defaults
 uv run pogbench metrics-example                                      # worked example vs hand-calculated answers

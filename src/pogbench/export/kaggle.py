@@ -239,7 +239,8 @@ point-of-gaze project with the `pogbench` recorder. {r.participants} participant
   had time to settle, no pause). `label_valid_face` additionally requires a detected face and no blink.
 - `on_screen` / `offscreen_direction`: instructed look-aways (left/right/down/up); empty for
   the built-in protocols, which have no look-away task.
-- `aoi_instructed`: the object a spoken cue asked the participant to look at (AOI trials).
+- `aoi_instructed`: the object a spoken cue asked the participant to look at (AOI trials);
+  empty for the built-in protocols, which have no picture task.
 - `gaze_face_pitch_deg`, `gaze_face_yaw_deg`: gaze direction from the face centre (camera frame,
   MPIIGaze convention: pitch up positive, yaw toward the participant's right positive);
   `gaze_norm_*`: the same in the normalized frame that matches the face crops.

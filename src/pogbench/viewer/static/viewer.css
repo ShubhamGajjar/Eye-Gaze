@@ -51,17 +51,17 @@ input[type="checkbox"] { padding: 0; accent-color: var(--accent); }
 .layout {
   display: grid; gap: 0.75rem; padding: 0.75rem 1rem 1rem;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(280px, 0.62fr);
-  grid-template-areas: "cam screen side" "timeline timeline side" "events events side";
+  grid-template-areas: "cam screen side" "timeline timeline side" "scores scores side" "events events side";
   align-items: start;
 }
 @media (max-width: 1100px) {
-  .layout { grid-template-columns: 1fr; grid-template-areas: "cam" "screen" "timeline" "events" "side"; }
+  .layout { grid-template-columns: 1fr; grid-template-areas: "cam" "screen" "timeline" "scores" "events" "side"; }
   .metrics { flex: none !important; max-height: 70vh; }
 }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem; min-width: 0; }
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
 .cam { grid-area: cam; } .screen { grid-area: screen; } .side { grid-area: side; }
-.timeline { grid-area: timeline; } .events { grid-area: events; }
+.timeline { grid-area: timeline; } .events { grid-area: events; } .scores { grid-area: scores; }
 .toggles, .legend { display: flex; gap: 0.8rem; align-items: center; font-size: 0.85rem; color: var(--muted); flex-wrap: wrap; }
 .toggles label, .legend label { display: flex; gap: 0.3rem; align-items: center; cursor: pointer; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.3rem; vertical-align: -1px; }
@@ -112,3 +112,35 @@ input[type="checkbox"] { padding: 0; accent-color: var(--accent); }
 .event-list li.current { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); }
 .event-list .t { color: var(--muted); text-align: right; }
 .event-list .d { color: var(--muted); }
+
+/* Session metrics: the pipeline's numbers for this session (viewer/metrics.py). */
+.score-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.6rem; font-variant-numeric: tabular-nums; }
+.card { background: var(--panel-2); border-radius: 6px; padding: 0.5rem 0.6rem; min-width: 0; overflow-x: auto; }
+.card.wide { grid-column: 1 / -1; }
+.card h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin: 0 0 0.35rem; }
+.card dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; margin: 0; font-size: 0.85rem; }
+.card dt { color: var(--muted); cursor: help; }
+.card dd { margin: 0; text-align: right; white-space: nowrap; }
+.card p { margin: 0.4rem 0 0; }
+.card table { border-collapse: collapse; font-size: 0.8rem; margin-top: 0.4rem; }
+.card th, .card td { padding: 0.15rem 0.4rem; text-align: right; white-space: nowrap; }
+.matrix th, .matrix td { padding: 0.15rem 0.3rem; }
+.card th:first-child { text-align: left; }
+.card thead th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+.matrix td.diag { color: var(--ok); font-weight: 600; }
+.tilegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin-top: 0.45rem; aspect-ratio: 16 / 9; max-width: 260px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 3px; font-size: 0.8rem; line-height: 1.15; cursor: help; }
+.tile span { font-size: 0.68rem; color: var(--muted); }
+.tile.empty { background: var(--panel); color: var(--muted); }
+.card details { margin-top: 0.35rem; }
+.card summary { cursor: pointer; color: var(--muted); }
+table.grid { width: 100%; }
+table.grid tbody th { font-weight: 500; }
+tr.link { cursor: pointer; }
+tr.link:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+tr.current { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.score-help { margin-top: 0.6rem; font-size: 0.85rem; color: var(--muted); }
+.score-help summary { cursor: pointer; color: var(--ink); }
+.score-help ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+.score-help li { margin: 0.2rem 0; }
+.est-pick select { max-width: 16rem; padding: 0.15rem 0.4rem; font-size: 0.8rem; }
