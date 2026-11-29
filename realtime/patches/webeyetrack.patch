@@ -1,0 +1,126 @@
+diff --git a/python/webeyetrack/data_protocols.py b/python/webeyetrack/data_protocols.py
+index fbcb28a..aab85a3 100644
+--- a/python/webeyetrack/data_protocols.py
++++ b/python/webeyetrack/data_protocols.py
+@@ -3,7 +3,6 @@ from dataclasses import dataclass, field
+ from enum import Enum
+ import numpy as np
+ import pathlib
+-import mediapipe.python as mp
+ 
+ @dataclass
+ class Annotations:
+@@ -128,7 +127,7 @@ class GazeResult:
+     gaze_state: Literal['open', 'closed'] = 'open'
+ 
+     # PoG (normalized screen coordinates)
+-    norm_pog: np.ndarray = np.array([0.5, 0.5])
++    norm_pog: np.ndarray = field(default_factory=lambda: np.array([0.5, 0.5]))
+ 
+     # Meta data
+     durations: dict[str, float] = field(default_factory=dict) # seconds
+diff --git a/python/webeyetrack/model_based.py b/python/webeyetrack/model_based.py
+index 71e5228..bc0770c 100644
+--- a/python/webeyetrack/model_based.py
++++ b/python/webeyetrack/model_based.py
+@@ -255,9 +255,9 @@ def estimate_2d_3d_eye_face_origins(perspective_matrix, facial_landmarks, face_r
+     }
+ 
+ def face_reconstruction(perspective_matrix, face_landmarks, face_width_cm, face_rt, K, frame_width, frame_height, initial_z_guess=60, frame=None):
+-    
++
+     # 1) Convert uvz to xyz
+-    relative_face_mesh = np.array([convert_uv_to_xyz(perspective_matrix, x[0], x[1], x[2]) for x in face_landmarks[:, :3]])
++    relative_face_mesh = convert_uv_to_xyz_batch(perspective_matrix, face_landmarks[:, :3])
+     
+     # 2) Center to the nose 
+     nose = relative_face_mesh[4]
+diff --git a/python/webeyetrack/utilities.py b/python/webeyetrack/utilities.py
+index 2541787..4fe2e6e 100644
+--- a/python/webeyetrack/utilities.py
++++ b/python/webeyetrack/utilities.py
+@@ -273,6 +273,14 @@ def convert_uv_to_xyz(perspective_matrix, u, v, z_relative):
+ 
+     return np.array([x_relative, y_relative, z_relative])
+ 
++def convert_uv_to_xyz_batch(perspective_matrix, uvz):
++    """Vectorized convert_uv_to_xyz for an (N, 3) array of (u, v, z_relative)."""
++    uvz = np.asarray(uvz, dtype=np.float64)
++    ones = np.ones(len(uvz))
++    ndc = np.stack([2 * uvz[:, 0] - 1, 1 - 2 * uvz[:, 1], -ones, ones], axis=1)
++    world = ndc @ np.linalg.inv(perspective_matrix).T
++    return np.stack([-world[:, 0] / world[:, 3], world[:, 1] / world[:, 3], uvz[:, 2]], axis=1)
++
+ def convert_xyz_to_uv(perspective_matrix, x, y, z):
+     # Step 1: Convert (x, y, z) to homogeneous coordinates (x, y, z, 1)
+     world_point = np.array([x, -y, z, 1.0])
+@@ -454,14 +462,20 @@ def refine_depth_by_radial_magnitude(
+     Returns:
+       new_z: float, the updated depth
+     """
+-    # Make a copy of the frame
+-    if frame is not None:
+-        draw_frame = frame.copy()
+-    else:
+-        draw_frame = None
+-
+     # Compute the centroid of the detected 2D points
+     detected_center = detected_2d.mean(axis=0)
++
++    if frame is None:
++        # Vectorized version of the drawing loop below (same sum, ~100x faster)
++        v = detected_2d - final_projected_pts
++        c = detected_center - final_projected_pts
++        signs = np.where(np.einsum('ij,ij->i', v, c) < 0, -1.0, 1.0)
++        total_distance = float(np.sum(signs * np.linalg.norm(v, axis=1)))
++        delta = 1e-1 * (total_distance / len(final_projected_pts))
++        return old_z + max(-MAX_STEP_CM, min(MAX_STEP_CM, delta))
++
++    # Make a copy of the frame
++    draw_frame = frame.copy()
+     total_distance = 0
+     # Draw the center
+     if frame is not None:
+diff --git a/python/webeyetrack/webeyetrack.py b/python/webeyetrack/webeyetrack.py
+index ed742fb..dd0e0b6 100644
+--- a/python/webeyetrack/webeyetrack.py
++++ b/python/webeyetrack/webeyetrack.py
+@@ -1,7 +1,7 @@
+ import time
+ import pathlib
+ from typing import Union, Any, Tuple, Optional, List, Literal
+-from dataclasses import dataclass
++from dataclasses import dataclass, field
+ import random
+ 
+ import tensorflow as tf
+@@ -171,8 +171,8 @@ class WebEyeTrackConfig():
+     screen_cm_dimensions: Tuple[float, float] = (53.1, 29.8)
+     verbose: bool = False
+     affine_matrix: Optional[np.ndarray] = None
+-    kalman_config: KalmanFilterConfig = KalmanFilterConfig()
+-    calib_config: CalibConfig = CalibConfig()
++    kalman_config: KalmanFilterConfig = field(default_factory=KalmanFilterConfig)
++    calib_config: CalibConfig = field(default_factory=CalibConfig)
+ 
+ class WebEyeTrack():
+ 
+@@ -184,7 +184,7 @@ class WebEyeTrack():
+         self.config = config
+ 
+         # Setup MediaPipe Face Facial Landmark model
+-        base_options = python.BaseOptions(model_asset_path=config.mediapipe_flm_model_fp)
++        base_options = python.BaseOptions(model_asset_path=str(config.mediapipe_flm_model_fp))
+         options = vision.FaceLandmarkerOptions(base_options=base_options,
+                                             output_face_blendshapes=True,
+                                             output_facial_transformation_matrixes=True,
+@@ -286,7 +286,8 @@ class WebEyeTrack():
+             return False, (None, None, detection_results)
+         
+         # Extract information fro the results
+-        face_landmarks = np.array([[lm.x, lm.y, lm.z, lm.visibility, lm.presence] for lm in face_landmarks_proto])
++        # MediaPipe >= 1.0 leaves visibility/presence as None, which would make an object array
++        face_landmarks = np.array([[lm.x, lm.y, lm.z, lm.visibility or 0.0, lm.presence or 0.0] for lm in face_landmarks_proto], dtype=np.float64)
+         face_rt = detection_results.facial_transformation_matrixes[0]
+         return True, (face_landmarks, face_rt, detection_results)
+ 

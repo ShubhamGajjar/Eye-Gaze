@@ -1,0 +1,24 @@
+[project]
+name = "gaze-realtime"
+version = "0.1.0"
+description = "Live point-of-gaze tracker: BlazeGaze (WebEyeTrack) on a laptop CPU, in the browser"
+# Its own environment, separate from pogbench: the BlazeGaze .keras weights were saved with
+# Keras 3.10, so this needs TensorFlow >= 2.20 (Keras 3), not the TF 2.11 / Keras 2 that the
+# WebEyeTrack README mentions.
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "tensorflow==2.21.0",
+    "mediapipe==1.2.2",  # same version as pogbench, so landmarks match the dataset annotation
+    "webeyetrack",
+    "screeninfo",        # screen size in cm
+]
+
+[tool.uv]
+package = false
+# mediapipe needs opencv-contrib-python; webeyetrack asks for opencv-python. Two OpenCV
+# packages in one env break cv2, so keep only the contrib one.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
+
+[tool.uv.sources]
+# Editable on purpose: webeyetrack finds its model weights relative to its source folder.
+webeyetrack = { path = "third_party/WebEyeTrack/python", editable = true }

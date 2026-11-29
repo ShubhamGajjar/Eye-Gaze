@@ -1,0 +1,2 @@
+# Keep the patch byte-for-byte (LF) on every OS so `git apply` works.
+*.patch -text

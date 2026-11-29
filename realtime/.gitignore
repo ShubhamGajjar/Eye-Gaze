@@ -1,0 +1,6 @@
+# WebEyeTrack clone (see README: cloned at a pinned commit, then patched)
+third_party/
+# Per-run gaze CSVs and calibration files
+runs/
+.venv/
+__pycache__/
