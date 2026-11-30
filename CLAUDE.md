@@ -152,6 +152,19 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
 - Plan guardrails: no Docker, databases, Hydra, DVC, MLflow, Lightning, dashboards, or
   plugin frameworks (a dict + decorator registry is enough).
 
+## Working style
+
+Adapted from the community `andrej-karpathy-skills` guidelines; the rules above win if they differ.
+
+- **Say your assumptions.** If a request can be read two ways, name the reading you picked or
+  ask; if a simpler approach would do, say so before building the bigger one.
+- **Smallest change.** No features, options or abstractions nobody asked for; every changed
+  line should trace back to the request (its docs and tests included).
+- **Stay surgical.** Match the surrounding style; don't reformat, rename or refactor code next
+  to your change. Mention unrelated dead code instead of deleting it.
+- **Finish with a check.** A bug fix starts with a test that fails without it; say how you
+  verified the change (`pytest`, `ruff`, the browser check).
+
 ## Testing expectations
 
 - New logic gets a test with a known answer (geometry signs first — they take days to debug).
