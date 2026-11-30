@@ -77,7 +77,7 @@ from pogbench.models.image_runner import run_image_model
 from pogbench.training.calibration import calibrate
 from pogbench.training.train import artifact_problem, load_artifact, train_landmark_ridge
 
-EXPERIMENT_KEYS = {"name", "description", "sessions", "settings", "reference", "predictions", "validate"}
+EXPERIMENT_KEYS = {"name", "description", "sessions", "settings", "reference", "predictions", "validate", "tune"}
 CONFUSION_COLUMNS = ["participant", "session", "prediction", "reference_class", "predicted_class", "count"]
 DIRECTION_METRICS = [("direction_accuracy", "accuracy", "fraction"),
                      ("direction_accuracy_predicted", "accuracy_predicted", "fraction"),
@@ -95,6 +95,7 @@ class Experiment:
     validate: bool = True
     description: str = ""
     source: Path | None = None
+    tune: dict[str, Any] = field(default_factory=dict)  # stage 5: read by pogbench.tuning.tune only
 
 
 def load_experiment(path: Path, repo: Path) -> Experiment:
@@ -122,6 +123,7 @@ def load_experiment(path: Path, repo: Path) -> Experiment:
         validate=bool(raw.get("validate", True)),
         description=str(raw.get("description") or ""),
         source=Path(path),
+        tune=raw.get("tune") or {},
     )
 
 

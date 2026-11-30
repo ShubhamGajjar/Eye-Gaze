@@ -325,6 +325,10 @@ def evaluate(
     paths = get_paths(data_dir)
     if len(inputs) == 1 and inputs[0].suffix in (".yaml", ".yml"):
         exp = load_experiment(inputs[0], paths.repo)
+        if exp.tune:
+            typer.echo(f"{inputs[0].name} is a tuning experiment: run `pogbench tune {inputs[0]}` instead "
+                       "(evaluate would score the locked test participants too)", err=True)
+            raise typer.Exit(2)
     else:
         exp = Experiment(name="evaluate", sessions=[p.resolve() for p in inputs],
                          settings=settings or paths.repo / "configs" / "metrics" / "demonstration.yaml")
@@ -341,6 +345,45 @@ def evaluate(
     for w in summary["warnings"]:
         typer.echo(f"warning   {w}")
     typer.echo(f"report    {run / 'report.md'}")
+
+
+@app.command(rich_help_panel=TUNING)
+def tune(
+    experiment: Path,
+    out: Path | None = typer.Option(None, help="Tuning folder (default runs/<experiment name>-tuning)"),
+    cache: bool = typer.Option(True, "--cache/--no-cache", help="Reuse cached model predictions"),
+    data_dir: DataDir = None,
+) -> None:
+    """Try prediction settings on the dev participants, rank them by one metric, and write
+    best.yaml to score the winner once on the locked test participants."""
+    from pogbench.evaluation.runner import load_experiment
+    from pogbench.tuning.tune import run_tuning
+
+    paths = get_paths(data_dir)
+    exp = load_experiment(experiment, paths.repo)
+    if not exp.tune:
+        raise typer.BadParameter(f"{experiment.name} has no `tune:` block (example: "
+                                 "configs/experiments/tune_blazegaze.yaml)")
+    try:
+        res = run_tuning(exp, paths, out, use_cache=cache)
+    except ValueError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(f"dev       {', '.join(res['dev_participants'])}")
+    typer.echo(f"test      {', '.join(res['test_participants'])} (locked: not evaluated here)")
+    for r in res["ranking"]:
+        score = _g(r["value"]) if r["value"] is not None else f"- ({r['reason']})"
+        place = f"#{r['rank']}" if r["rank"] else "-"
+        typer.echo(f"{place:>4}  {res['objective']} {score}  {r['candidate']}")
+    typer.echo(f"report    {res['run'] / 'report.md'}")
+    if res["best_yaml"] is None:
+        typer.echo("no candidate could be scored on the dev sessions; see tuning.csv", err=True)
+        raise typer.Exit(1)
+    final, repo = Path(res["best_yaml"]).resolve(), paths.repo.resolve()
+    shown = final.relative_to(repo).as_posix() if final.is_relative_to(repo) else str(final)
+    typer.echo(f"best      {res['best']}")
+    typer.echo(f"final     uv run pogbench evaluate {shown!r}   (once, at the end)" if " " in shown
+               else f"final     uv run pogbench evaluate {shown}   (once, at the end)")
 
 
 @app.command(rich_help_panel=TRAINING)
