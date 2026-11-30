@@ -41,7 +41,11 @@ uv run pogbench recover data/raw/<id> # finalize a session left open by a crash
 uv run pogbench evaluate configs/experiments/recorded_sessions.yaml   # pipeline → runs/<name>/report.md
 uv run pogbench metrics-example       # worked example vs hand-calculated answers (expected.json)
 uv run pogbench train EXP --participants P1,P2   # optional: population baseline on training participants
+uv run pogbench tune configs/experiments/tune_blazegaze.yaml   # choose settings on dev participants → runs/<name>-tuning/best.yaml
 ```
+
+`pogbench --help` groups the commands by stage (0 Setup, 1 Data collection, 2 Checks and audits,
+3 Training, 4 Testing and evaluation, 5 Tuning).
 
 Browser end-to-end check (real recorder, fake camera): either `uv sync --group e2e` then
 `uv run pytest -m browser`, or run `pogbench collect --no-open --port 8799 --data-dir <tmp>`
@@ -51,42 +55,57 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
 
 ## Layout (details in README.md)
 
+The package follows the pipeline order: **1 data collection → 2 checks and audits → 3 training →
+4 testing and evaluation → 5 tuning**. New code goes in the folder of its stage.
+
 - One app (`pogbench collect`): `/` home page (Record / View / Results, recordings table),
   `/record` recorder, `/viewer/` session viewer, `/results` every annotated recording scored with
   every estimator side by side (`results.html` + `results.js`, data from `/api/view/compare` →
   `viewer/metrics.compare_session`). Keep it one server; `pogbench view` is only a
   read-only copy of the viewer for other folders (no `/results`).
-- `src/pogbench/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
+- **1 Data collection:** `src/pogbench/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
   `writer.py` (session folder writer, `finalize_session`), `protocol.py` (YAML → seeded
   schedule), `protocols/*.yaml` (built-ins), `devices.py`, `assets.py` (pinned MediaPipe
   version), `simulate.py`, `static/` (vanilla JS ES modules, **no build step**:
   `home.html` + `home.js` home page, `record.html` + `main.js` recorder flow, `head.js`
   head-position guard (reference after the first card, re-check after each card/pause), `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
   `audio.js`, `api.js`, `encoder.worker.js`).
-- `src/pogbench/contracts/` — pydantic `SessionMeta` etc. and CSV column lists. **Source of
-  truth** for the data contract (`docs/data_contract.md` explains it).
-- `src/pogbench/preprocess/` — `labels.py` (labels from stimulus log), `face.py` (MediaPipe
-  Python), `annotate.py`, `quality.py` (incl. sync-flash latency).
-- `src/pogbench/geometry/` — angles, screen↔camera, intrinsics, Zhang-2018 normalization.
+  Also stage 1: `src/pogbench/preprocess/` — `labels.py` (labels from stimulus log), `face.py`
+  (MediaPipe Python), `annotate.py`; `src/pogbench/export/kaggle.py` (dataset folder).
+- **2 Checks and audits:** `src/pogbench/checks/` — `validate.py` (data contract; `pogbench
+  validate`), `quality.py` (image quality, sync-flash latency; run by `annotate`), `audits.py`
+  (the pipeline's warnings on top of the validator, and possibly one person under two ids).
+- **3 Training:** `src/pogbench/training/` — `train.py` (population baseline on training
+  participants → artifact recording `trained_on`), `calibration.py` (per-person fit on the
+  calibration dots, recorded as `calibrated_on`).
+- **4 Testing and evaluation** (the evaluation module): `src/pogbench/evaluation/` — `runner.py`
+  (`run_experiment`: experiment YAML → `runs/<name>/`), `groundtruth.py`, `events.py` (AOI trials,
+  state timelines), `filters.py`, `metrics/` (`psycho.py` behavioural, `cv.py` spatial,
+  `direction.py` left/centre/right confusion matrix, `settings.py`), `analysis/` (compare,
+  agreement, stats, alignment, inject, slices), `report/`, `worked_example.py`.
+- **5 Tuning:** `src/pogbench/tuning/tune.py` (`pogbench tune`: a grid of prediction settings →
+  one evaluation run on the dev participants → `tuning.csv` ranking and `best.yaml`, which scores
+  the winner once on the locked test participants; metric definitions are never tuned).
+- Shared by the stages: `src/pogbench/contracts/` — pydantic `SessionMeta` etc. and CSV column
+  lists, the **source of truth** for the data contract (`docs/data_contract.md` explains it);
+  `contracts/trace.py` (gaze traces + sidecars, `usable_label_mask`). `src/pogbench/geometry/` —
+  angles, screen↔camera, intrinsics, Zhang-2018 normalization. `src/pogbench/models/` —
+  `adapters/` (`landmark_ridge` baseline, `blazegaze` pretrained CNN, `geometry_check` /
+  `noisy_oracle` diagnostics), `blazegaze/` (TF.js weights reader, the authors' preprocessing in
+  `geometry.py`, PyTorch encoder `net.py`, NumPy head + calibration `head.py`, `features.py`),
+  `image_runner.py`. `data/` (session loader, splits), `hardware.py`, `config.py`, `registry.py`,
+  `manifest.py`.
 - `src/pogbench/viewer/` — read-only session viewer: `api.py` (FastAPI router, mounted in
   both apps), `metrics.py` (the estimate is one of the pipeline's prediction variants —
   BlazeGaze + offset by default, `landmark_ridge` without BlazeGaze features — scored with the
-  pipeline's own `metrics/` code and demonstration settings: per-frame `score_*` columns plus a
-  session summary, incl. the 3 × 3 tile version of the direction metric; never re-implement a
-  metric here), `quickgaze.py`
+  pipeline's own `evaluation/metrics/` code and demonstration settings: per-frame `score_*`
+  columns plus a session summary, incl. the 3 × 3 tile version of the direction metric; never
+  re-implement a metric here), `quickgaze.py`
   (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
   `viewer.js`, `plots.js`).
-- `src/pogbench/export/kaggle.py`, `data/` (session loader, splits), `validate.py`,
-  `hardware.py`, `config.py`, `registry.py`, `manifest.py`.
-- Pipeline (workstream C): `runner.py` (experiment YAML → `runs/<name>/`), `contracts/trace.py`
-  (gaze traces + sidecars, `usable_label_mask`), `groundtruth.py`, `events.py` (AOI trials, state
-  timelines), `metrics/` (`psycho.py` behavioural, `cv.py` spatial, `direction.py` left/centre/right
-  confusion matrix, `settings.py`), `analysis/` (compare, agreement, stats, alignment, inject, slices),
-  `models/adapters/` (`landmark_ridge` baseline, `blazegaze` pretrained CNN, `geometry_check` /
-  `noisy_oracle` diagnostics), `models/blazegaze/` (TF.js weights reader, the authors' preprocessing
-  in `geometry.py`, PyTorch encoder `net.py`, NumPy head + calibration `head.py`, `features.py`),
-  `models/image_runner.py`, `models/train.py`, `calibration.py`, `filters.py`, `report/`,
-  `worked_example.py`. Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,
+- `realtime/` — workstream B's live webcam BlazeGaze tracker in its own environment
+  (TensorFlow, patched WebEyeTrack); not part of the pipeline, see `realtime/README.md`.
+- Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,
   `docs/pipeline_needs_from_data.md`.
 - `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`. `runs/` (gitignored) holds pipeline runs and `runs/_cache/`.
 

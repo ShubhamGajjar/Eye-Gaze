@@ -1,8 +1,8 @@
 # Metric spec (workstream B)
 
 Everything here is a **demonstration definition** until B and the client agree on the real
-ones. The code is `src/pogbench/metrics/psycho.py` (behavioural, per AOI trial) and
-`src/pogbench/metrics/cv.py` (spatial); thresholds live in `configs/metrics/*.yaml` and are
+ones. The code is `src/pogbench/evaluation/metrics/psycho.py` (behavioural, per AOI trial) and
+`src/pogbench/evaluation/metrics/cv.py` (spatial); thresholds live in `configs/metrics/*.yaml` and are
 printed in every report under "Demonstration choices".
 
 ## Anchor events in our recordings
@@ -28,7 +28,7 @@ Each metric needs all of these, written down before anyone looks at test results
 | Hand-calculated example | worked example, trials 1–4 |
 
 To add a metric: one function with `@behavioural_metric("name", [(output, unit)])` in
-`metrics/psycho.py` and a hand-calculated test in `tests/test_psycho.py`. The same function runs
+`evaluation/metrics/psycho.py` and a hand-calculated test in `tests/test_psycho.py`. The same function runs
 on the reference and on every prediction, so differences come from the data, not the code.
 
 ## Shared rules
@@ -94,7 +94,7 @@ Summary: target dwell bias −433 ms, MAE 500 ms (3 trials); prop bias −0.196,
 latency 1 numeric pair (+200), 1 agreed no-response, 2 not compared; coverage bias −0.20.
 `expected.json` holds the exact numbers and `tests/test_pipeline.py` checks them.
 
-## Directional agreement — "is the person looking the right way?" (`metrics/direction.py`)
+## Directional agreement — "is the person looking the right way?" (`evaluation/metrics/direction.py`)
 
 Each scored frame gets a class for the reference and for the prediction: the **left**, **centre**
 or **right** third of the stimulus area, or **off-screen** (outside it, or a sample labelled
@@ -138,7 +138,7 @@ frames; trial 4's return to the ball gives 19 right→left plus 1 lost frame. Ac
 0.783 (0.860 of predicted frames), no prediction 16/180, κ = 9858/13630 = 0.723, recall left 0.969 /
 right 0.681, precision left 0.738 / centre 0 / right 1.0 — all checked by `pogbench metrics-example`.
 
-## Spatial metrics (`metrics/cv.py`)
+## Spatial metrics (`evaluation/metrics/cv.py`)
 
 Scored on usable target frames outside the calibration block (that block is reported as an
 in-sample fit): frames, data loss, median/mean error in px, mm and degrees (from the per-frame

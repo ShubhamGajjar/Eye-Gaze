@@ -44,13 +44,13 @@ is allowed), any calibration and its frames.
 ## Fitting rules
 
 - **Personal calibration** is a declared step fitted only on the participant's calibration
-  block; those frames are never scored (`calibration.py`, or the baseline's `personal` mode).
+  block; those frames are never scored (`training/calibration.py`, or the baseline's `personal` mode).
 - **Training** uses participant-disjoint data only: `pogbench train` (or `mode: population`,
   leave-one-participant-out) records `trained_on`, and evaluation refuses those participants.
   Ids the pipeline flags as possibly one person never train each other's population model,
   and an artifact from an older feature version is refused ("retrain it").
   CNN fine-tuning (tier 2, NEU cluster, `uv sync --extra train`) produces the same artifact.
-- Filters (`filters.py`) are zero-phase and produce separately named variants; raw traces stay.
+- Filters (`evaluation/filters.py`) are zero-phase and produce separately named variants; raw traces stay.
 
 ## Built-in models
 

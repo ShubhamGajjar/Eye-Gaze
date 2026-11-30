@@ -1,12 +1,23 @@
 # Running the evaluation pipeline
 
+The pipeline runs in five stages, and the package folders follow them: `collect/` and
+`preprocess/` (1 data collection), `checks/` (2 checks and audits), `training/` (3 training),
+`evaluation/` (4 testing and evaluation) and `tuning/` (5 tuning).
+
 ```bash
-uv run pogbench annotate data/raw                                    # stage 4 (once per session)
-uv run pogbench blazegaze data/raw                                   # BlazeGaze features (once per session; --extra train)
-uv run pogbench evaluate configs/experiments/recorded_sessions.yaml  # stages 1–10 → runs/recorded_sessions/
+# 1 data collection: prepare each recording once
+uv run pogbench annotate data/raw                                    # labels, landmarks, crops
+uv run pogbench blazegaze data/raw                                   # BlazeGaze features (--extra train)
+# 2 checks and audits
+uv run pogbench validate data/raw                                    # data contract (evaluate re-checks)
+# 3 training (optional)
+uv run pogbench train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
+# 4 testing and evaluation
+uv run pogbench evaluate configs/experiments/recorded_sessions.yaml  # → runs/recorded_sessions/
 uv run pogbench evaluate data/raw/<session>                          # quick run with the defaults
 uv run pogbench metrics-example                                      # worked example vs hand-calculated answers
-uv run pogbench train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ   # optional stage 3
+# 5 tuning
+uv run pogbench tune configs/experiments/tune_blazegaze.yaml         # → runs/tune_blazegaze-tuning/
 ```
 
 ## What a run does
@@ -60,7 +71,31 @@ layout) makes that session's reference or variant *unavailable* with the reason;
   reason, never a confident number.
 - Bias and MAE weight each participant equally (trials are averaged within a person first).
 
+## Tuning (stage 5)
+
+`pogbench tune EXPERIMENT` tries prediction settings and keeps the best one by a single metric,
+without ever evaluating the test participants:
+
+1. The experiment's `tune:` block lists four things:
+   - `dev_participants`: the people used to choose;
+   - `objective`: the metric to rank by. The default is `error_deg_median`; the others are
+     `error_px_median`, `precision_rms_s2s_deg`, `data_loss`, `direction_kappa` and
+     `direction_accuracy`;
+   - `base`: the prediction to tune;
+   - `grid`: the settings to try (`calibration`, `filter`, `ridge`, `mode` or `params.<name>`).
+     `null` leaves a setting out.
+2. Every combination becomes a candidate. All candidates are scored in one evaluation run on the
+   dev sessions only, saved in `runs/<name>-tuning/` with the usual report. The ranking goes into
+   `tuning.csv` and `tuning.json`.
+3. `best.yaml` is an experiment over the test sessions only, holding the winner and the untuned
+   base. Run it once, at the end: `uv run pogbench evaluate runs/<name>-tuning/best.yaml`.
+
+Metric definitions (the settings YAML) are never tuned. Tuning refuses to run in two cases:
+when everyone is in `dev_participants`, and when a dev id and a test id may be the same person.
+`pogbench evaluate` refuses an experiment that has a `tune:` block. For an example, see
+`configs/experiments/tune_blazegaze.yaml`.
+
 ## Writing an experiment
 
-See the docstring of `src/pogbench/runner.py` and `configs/experiments/recorded_sessions.yaml`.
+See the docstring of `src/pogbench/evaluation/runner.py` and `configs/experiments/recorded_sessions.yaml`.
 Settings live in `configs/metrics/`; copy `demonstration.yaml` to change a threshold.

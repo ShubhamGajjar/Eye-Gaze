@@ -115,7 +115,7 @@ The **gaze trace** is the seam between the expensive front half (run once, cache
 | 11 | analysis | Per-person aggregation; bootstrap CIs over people; trial-level bias and MAE; ICC(2,1), Spearman ρ, Lin's CCC, Bland–Altman (also against data-quality covariates); Cohen's κ for AOI codes; agreement on which trials are excluded; time-course curves; split-half reliability; effect-size survival; subgroup slices | laptop |
 | 12 | report | `report.html` with every configuration tried (not just the best), a QA page per session (PoG vs ground truth over time with AOIs, detection rate, lag), metric definition cards generated from the registry, and the manifest | laptop |
 
-**Synthetic generator and error injector** (`data/synthetic.py`, `analysis/inject.py`). The generator builds QLAB-like 2- and 4-AOI sessions with exact ground truth: looks, saccades with realistic latencies, blinks, look-aways. The injector adds graded bias, jitter, lag, dropout and drift to any ground-truth trace: synthetic now, EVE later. It does two jobs:
+**Synthetic generator and error injector** (`data/synthetic.py`, `evaluation/analysis/inject.py`). The generator builds QLAB-like 2- and 4-AOI sessions with exact ground truth: looks, saccades with realistic latencies, blinks, look-aways. The injector adds graded bias, jitter, lag, dropout and drift to any ground-truth trace: synthetic now, EVE later. It does two jobs:
 - tests every back-half stage against known answers before any real data exists;
 - produces the headline result: how each type of CV error moves each psychometric.
 
@@ -227,3 +227,9 @@ Decided while building the dataset workstream (A):
   offset calibration 2.3° — it holds up on short sessions where the per-person ridge falls apart.
   It becomes the viewer's default estimate; the baseline stays as the floor. MPIIFaceGaze stays
   the dataset for reproducing a published number (BlazeGaze reports 4.56 cm on it).
+- **The repo follows the pipeline stages, and tuning was added (2026-11-30).** `src/pogbench/` is
+  grouped as 1 data collection (`collect/`, `preprocess/`, `export/`) → 2 checks and audits
+  (`checks/`) → 3 training (`training/`) → 4 testing and evaluation (`evaluation/`) → 5 tuning
+  (`tuning/`), and `pogbench --help` groups the commands the same way. `pogbench tune` applies
+  the rule above: settings are chosen on dev participants only, and `best.yaml` scores the
+  locked test participants once.

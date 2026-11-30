@@ -25,32 +25,53 @@ estimates side by side on every recording (**Results**), and see every recording
 first, then a real session (`adult_standard` ~1 min or `child_friendly` ~30 s, each in one
 go). Read [the recording guide](docs/dataset/collection_guide.md) before recording anyone.
 
-## After recording
+## After recording: the pipeline, in order
 
 ```bash
-uv run pogbench validate data/raw                 # contract checks for every session
+# 1 data collection: prepare what was recorded
 uv run pogbench annotate data/raw                 # landmarks, head pose, gaze labels, crops
-uv run pogbench blazegaze data/raw                # BlazeGaze gaze model (needs: uv sync --extra train)
+uv run pogbench blazegaze data/raw                # BlazeGaze eye features (needs: uv sync --extra train)
+# 2 checks and audits
+uv run pogbench validate data/raw                 # contract checks for every session
+# 3 training (optional population baseline; per-person calibrations are fitted inside evaluate)
+uv run pogbench train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
+# 4 testing and evaluation
 uv run pogbench evaluate configs/experiments/recorded_sessions.yaml   # metrics report → runs/
-uv run pogbench export kaggle data/raw --out data/exports/v1 \
-    --owner <kaggle-user> --slug webcam-gaze-cs5330   # consent-filtered, private by default
+# 5 tuning: choose settings on dev participants, then score the winner once on the locked test
+uv run pogbench tune configs/experiments/tune_blazegaze.yaml          # → runs/<name>-tuning/best.yaml
 ```
+
+Sharing the dataset (stage 1): `uv run pogbench export kaggle data/raw --out data/exports/v1
+--owner <kaggle-user> --slug webcam-gaze-cs5330` (consent-filtered, private by default, never
+uploads). `uv run pogbench --help` lists every command grouped by stage.
 
 ## Layout
 
+The package folders follow the pipeline order.
+
 ```
 src/pogbench/
-  collect/      recorder: web UI (static/), server, protocols, writer, simulator   [A]
-  viewer/       session viewer: frame player, overlays, timeline, metrics           [A]
-  contracts/    data contracts shared by everyone (session, tables, trace, results)
-  geometry/     angles, screen↔camera, intrinsics, gaze normalization
-  preprocess/   labels from the stimulus log, MediaPipe face annotation, crops       [A]
-  export/       Kaggle packaging                                                    [A]
-  data/         session loader, participant splits, public dataset loaders         [A/C]
-  models/       model adapter interface and registry                               [B]
-  metrics/      CV metrics and psychometrics                                       [B/C]
-  analysis/, report/, filters.py, events.py, calibration.py, runner.py             [C]
-  hardware.py   OS / accelerator abstraction (cuda > mps > cpu)
+  1 data collection
+    collect/      recorder: web UI (static/), server, protocols, writer, simulator      [A]
+    preprocess/   labels from the stimulus log, MediaPipe face annotation, crops         [A]
+    export/       Kaggle packaging (consent-filtered, local folder only)                 [A]
+  2 checks and audits
+    checks/       contract validator, image quality and sync flash, pipeline audits      [A/C]
+  3 training
+    training/     population baseline training, per-person calibration                   [C]
+  4 testing and evaluation
+    evaluation/   runner (the evaluation module), metrics/, analysis/, report/,           [B/C]
+                  reference and trial timelines, filters
+  5 tuning
+    tuning/       try settings on dev participants, rank them, score the winner once     [C]
+  shared
+    models/       model adapters (baseline, BlazeGaze, diagnostics) and registry         [B]
+    viewer/       session viewer and Results page                                        [A]
+    contracts/    data contracts shared by everyone (session, tables, trace, results)
+    geometry/     angles, screen↔camera, intrinsics, gaze normalization
+    data/         session loader, participant splits, public dataset loaders            [A/C]
+    hardware.py   OS / accelerator abstraction (cuda > mps > cpu)
+realtime/       live webcam BlazeGaze tracker, own environment (realtime/README.md)      [B]
 configs/        protocols, metric spec, experiments (see configs/README.md)
 docs/           plan, data contract, dataset guides, hardware notes
 examples/       session_example — a tiny simulated session in the contract format
