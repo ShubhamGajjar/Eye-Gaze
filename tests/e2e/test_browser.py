@@ -15,9 +15,9 @@ import time
 
 import pytest
 
+from pogbench.checks.validate import validate_session
 from pogbench.config import Paths
 from pogbench.hardware import find_chrome
-from pogbench.validate import validate_session
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(find_chrome() is None, reason="Chrome not installed")]

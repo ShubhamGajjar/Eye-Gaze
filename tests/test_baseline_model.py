@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.calibration import apply_calibration, calibrate, fit_calibration
 from pogbench.data.derived import Derived
 from pogbench.data.sessions import load_session
 from pogbench.geometry.angles import pitchyaw_to_vector, vector_to_pitchyaw
@@ -14,7 +13,8 @@ from pogbench.geometry.screen import screen_mm_to_camera
 from pogbench.models.adapters.landmark_ridge import LandmarkRidge, fit_ridge
 from pogbench.models.base import SessionInputs
 from pogbench.models.image_runner import gaze_to_screen_px
-from pogbench.models.train import load_artifact, save_artifact, train_landmark_ridge
+from pogbench.training.calibration import apply_calibration, calibrate, fit_calibration
+from pogbench.training.train import load_artifact, save_artifact, train_landmark_ridge
 
 
 def fake_derived(session, n=240, seed=0, calib_frames=120):

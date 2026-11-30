@@ -4,11 +4,11 @@ prediction sharing the camera's exact timestamps (an external tracker runs on it
 import numpy as np
 import pandas as pd
 
-from pogbench.calibration import calibrate
 from pogbench.contracts.trace import target_trace
-from pogbench.metrics.cv import spatial_measures
-from pogbench.metrics.direction import direction_measures
-from pogbench.metrics.settings import SpatialSettings
+from pogbench.evaluation.metrics.cv import spatial_measures
+from pogbench.evaluation.metrics.direction import direction_measures
+from pogbench.evaluation.metrics.settings import SpatialSettings
+from pogbench.training.calibration import calibrate
 
 
 def labels() -> pd.DataFrame:

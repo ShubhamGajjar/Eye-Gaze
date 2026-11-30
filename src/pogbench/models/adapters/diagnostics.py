@@ -1,7 +1,7 @@
 """Diagnostic "models" that read the reference on purpose. They are checks, never results.
 
 * ``noisy_oracle`` — the reference plus a declared offset, delay, jitter or dropout
-  (:func:`pogbench.analysis.inject.inject`). Shows how one known type of CV error moves each
+  (:func:`pogbench.evaluation.analysis.inject.inject`). Shows how one known type of CV error moves each
   measure; the injected delay must come back out of the lag estimate.
 * ``geometry_check`` — replays the dataset's own normalized gaze labels through the image-model
   path (de-normalize, ray from the face centre, intersect the screen). It must land on the
@@ -16,9 +16,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.analysis.inject import inject
 from pogbench.contracts.trace import TraceInfo
-from pogbench.events import Trial, trials_from_session
+from pogbench.evaluation.analysis.inject import inject
+from pogbench.evaluation.events import Trial, trials_from_session
 from pogbench.geometry.angles import pitchyaw_to_vector
 from pogbench.models import MODELS
 from pogbench.models.base import Prediction, SessionInputs, unavailable

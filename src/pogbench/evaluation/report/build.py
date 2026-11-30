@@ -19,10 +19,10 @@ import pandas as pd
 
 from pogbench.config import PACKAGE_DIR
 from pogbench.contracts.trace import CLAIMS
-from pogbench.events import UNKNOWN_STATES, clip, trial_timeline
+from pogbench.evaluation.events import UNKNOWN_STATES, clip, trial_timeline
+from pogbench.evaluation.metrics.settings import MeasureSettings
+from pogbench.evaluation.report import svg
 from pogbench.manifest import build_manifest, sha256_file, write_json_atomic
-from pogbench.metrics.settings import MeasureSettings
-from pogbench.report import svg
 
 LIMITS = ("These checks validate the measurement calculator and the pipeline's handling of the "
           "data. Measures against displayed targets show agreement with *intended* looking only; "
@@ -384,7 +384,7 @@ def write_run(tmp: Path, final: Path, exp: Any, settings: MeasureSettings, summa
                 plots.append(name)
     (tmp / "report.md").write_text(_report(exp, settings, summary, meas, comp, plots), encoding="utf-8")
 
-    from pogbench.runner import code_sha256
+    from pogbench.evaluation.runner import code_sha256
 
     code_files = len(list(PACKAGE_DIR.rglob("*.py")))
     input_files = []

@@ -17,10 +17,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.analysis.agreement import bland_altman, icc, lin_ccc, spearman
-from pogbench.analysis.stats import bootstrap_ci, participant_means
-from pogbench.metrics.psycho import NO_RESPONSE, OK, Measure
-from pogbench.metrics.settings import StatisticsSettings
+from pogbench.evaluation.analysis.agreement import bland_altman, icc, lin_ccc, spearman
+from pogbench.evaluation.analysis.stats import bootstrap_ci, participant_means
+from pogbench.evaluation.metrics.psycho import NO_RESPONSE, OK, Measure
+from pogbench.evaluation.metrics.settings import StatisticsSettings
 
 COMPARISON_COLUMNS = [
     "participant", "session", "trial", "condition", "prediction", "metric", "unit",

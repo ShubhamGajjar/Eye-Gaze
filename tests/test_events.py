@@ -9,7 +9,7 @@ import pytest
 from pogbench.collect.protocol import load_protocol
 from pogbench.collect.simulate import simulate_session
 from pogbench.data.sessions import load_session
-from pogbench.events import (
+from pogbench.evaluation.events import (
     AOI,
     NO_DATA,
     Span,
@@ -22,7 +22,7 @@ from pogbench.events import (
     unknown_outside,
     within,
 )
-from pogbench.worked_example import build_example
+from pogbench.evaluation.worked_example import build_example
 
 
 @pytest.fixture(scope="module")

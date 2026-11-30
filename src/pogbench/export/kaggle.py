@@ -25,10 +25,10 @@ from typing import Literal
 import pandas as pd
 
 from pogbench import __version__
+from pogbench.checks.validate import validate_session
 from pogbench.data.sessions import load_session
 from pogbench.data.splits import save_splits
 from pogbench.preprocess.labels import frame_labels
-from pogbench.validate import validate_session
 
 Visibility = Literal["private", "public"]
 

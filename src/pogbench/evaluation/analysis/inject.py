@@ -2,7 +2,7 @@
 
 Used by the ``noisy_oracle`` model and the tests to see how each type of CV error moves each
 measure. Sanity rules: zero injection returns the reference unchanged, and an injected delay is
-recovered by :func:`pogbench.analysis.alignment.estimate_lag_ms`. A behavioural error need
+recovered by :func:`pogbench.evaluation.analysis.alignment.estimate_lag_ms`. A behavioural error need
 not grow steadily with every injected error (a small offset inside a large AOI changes nothing).
 """
 

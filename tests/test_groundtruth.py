@@ -5,10 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.events import AOI, Trial
-from pogbench.groundtruth import from_annotations, read_annotations
-from pogbench.metrics.psycho import measure_trial
-from pogbench.metrics.settings import MeasureSettings
+from pogbench.evaluation.events import AOI, Trial
+from pogbench.evaluation.groundtruth import from_annotations, read_annotations
+from pogbench.evaluation.metrics.psycho import measure_trial
+from pogbench.evaluation.metrics.settings import MeasureSettings
 
 T = np.arange(0.0, 3000.0, 33.3)
 

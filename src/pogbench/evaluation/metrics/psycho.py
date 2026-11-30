@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.events import (
+from pogbench.evaluation.events import (
     ELSEWHERE,
     OFFSCREEN,
     UNKNOWN_STATES,
@@ -33,8 +33,8 @@ from pogbench.events import (
     unknown_outside,
     within,
 )
-from pogbench.metrics import METRICS
-from pogbench.metrics.settings import MeasureSettings
+from pogbench.evaluation.metrics import METRICS
+from pogbench.evaluation.metrics.settings import MeasureSettings
 
 OK, NO_RESPONSE, UNCERTAIN, UNDEFINED, EXCLUDED, UNAVAILABLE = (
     "ok", "no_response", "uncertain", "undefined", "excluded", "unavailable")

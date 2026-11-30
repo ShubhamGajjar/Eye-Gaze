@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.analysis.agreement import cohen_kappa
-from pogbench.events import AOI, Trial
-from pogbench.metrics.direction import (
+from pogbench.evaluation.analysis.agreement import cohen_kappa
+from pogbench.evaluation.events import AOI, Trial
+from pogbench.evaluation.metrics.direction import (
     CENTRE,
     LEFT,
     NO_PREDICTION,

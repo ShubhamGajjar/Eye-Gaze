@@ -134,8 +134,8 @@ PER_METRIC_KEYS = {"min_coverage", "min_look_ms", "window_ms", "max_sample_gap_m
 def check_settings(s: MeasureSettings, where: str = "settings") -> None:
     """Refuse settings the code would silently ignore or misread (a typo must never pass as a
     demonstration choice printed in the report)."""
-    import pogbench.metrics.psycho  # noqa: F401  (registers the behavioural metrics)
-    from pogbench.metrics import METRICS
+    import pogbench.evaluation.metrics.psycho  # noqa: F401  (registers the behavioural metrics)
+    from pogbench.evaluation.metrics import METRICS
 
     if s.latency_requires_start_on not in LATENCY_START_RULES:
         raise ValueError(f"{where}: latency_requires_start_on must be one of {list(LATENCY_START_RULES)}")

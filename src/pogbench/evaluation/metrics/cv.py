@@ -16,9 +16,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.analysis.alignment import estimate_lag_ms
-from pogbench.metrics.psycho import OK, UNAVAILABLE
-from pogbench.metrics.settings import SpatialSettings
+from pogbench.evaluation.analysis.alignment import estimate_lag_ms
+from pogbench.evaluation.metrics.psycho import OK, UNAVAILABLE
+from pogbench.evaluation.metrics.settings import SpatialSettings
 
 FIXATION_PHASES = ("fixation", "saccade_target", "saccade_center", "head_motion")
 

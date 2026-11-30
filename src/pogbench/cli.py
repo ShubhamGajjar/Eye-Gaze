@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from typer.core import TyperGroup
 
 from pogbench.config import get_paths
 
@@ -18,15 +19,29 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(errors="replace")
 
-app = typer.Typer(help="Point-of-gaze dataset recorder and evaluation pipeline.", no_args_is_help=True)
+# `pogbench --help` lists the commands in pipeline order, one panel per stage.
+SETUP, COLLECTION, CHECKS, TRAINING, EVALUATION, TUNING = (
+    "0 Setup", "1 Data collection", "2 Checks and audits", "3 Training", "4 Testing and evaluation", "5 Tuning")
+
+
+class _StageOrder(TyperGroup):
+    """Commands sorted by stage panel; within a stage, in the order they are defined here."""
+
+    def list_commands(self, ctx: typer.Context) -> list[str]:
+        names = super().list_commands(ctx)
+        return sorted(names, key=lambda n: getattr(self.commands[n], "rich_help_panel", None) or "")
+
+
+app = typer.Typer(help="Point-of-gaze dataset recorder and evaluation pipeline.", no_args_is_help=True,
+                  cls=_StageOrder)
 export_app = typer.Typer(help="Package sessions for sharing.", no_args_is_help=True)
-app.add_typer(export_app, name="export")
+app.add_typer(export_app, name="export", rich_help_panel=COLLECTION)
 
 DataDir = Annotated[Path | None, typer.Option("--data-dir", help="Override the data folder")]
 SessionArgs = Annotated[list[Path], typer.Argument(help="Session folders, or folders of sessions (e.g. data/raw)")]
 
 
-@app.command()
+@app.command(rich_help_panel=SETUP)
 def doctor(data_dir: DataDir = None) -> None:
     """Check this machine: OS, hardware, accelerators, browser, packages, disk, assets."""
     from pogbench.collect.assets import missing_assets
@@ -50,7 +65,7 @@ def doctor(data_dir: DataDir = None) -> None:
     typer.echo("MediaPipe   " + ("cached" if not missing else f"{len(missing)} files not cached — run `pogbench fetch-assets`"))
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def collect(
     host: str = typer.Option("127.0.0.1", help="Keep 127.0.0.1: browsers only allow the camera on localhost or HTTPS"),
     port: int = 8765,
@@ -63,7 +78,7 @@ def collect(
     serve(get_paths(data_dir), host=host, port=port, open_browser=open_browser)
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def view(
     folders: Annotated[list[Path] | None, typer.Argument(help="Folders to look for sessions in (default: data/raw)")] = None,
     port: int = 8766,
@@ -82,7 +97,7 @@ def view(
                  port=port, open_browser=open_browser, session=session)
 
 
-@app.command("fetch-assets")
+@app.command("fetch-assets", rich_help_panel=SETUP)
 def fetch_assets(data_dir: DataDir = None) -> None:
     """Download the pinned MediaPipe browser bundle and face model for offline use."""
     from pogbench.collect.assets import fetch_all
@@ -92,7 +107,7 @@ def fetch_assets(data_dir: DataDir = None) -> None:
         typer.echo(f"  {p.stat().st_size / 1e6:6.1f} MB  {p.relative_to(paths.cache)}")
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def protocols(
     name: Annotated[str | None, typer.Argument(help="Show one protocol's compiled schedule")] = None,
     width: float = 1512, height: float = 982, px_per_mm: float = 5.0, seed: int = 0,
@@ -120,10 +135,10 @@ def protocols(
     typer.echo(f"estimated total: {sched['estimated_duration_ms'] / 60000:.1f} min (screen {width:.0f}x{height:.0f} CSS px)")
 
 
-@app.command()
+@app.command(rich_help_panel=CHECKS)
 def validate(sessions: SessionArgs, as_json: bool = typer.Option(False, "--json")) -> None:
     """Check session folders against the data contract (exit code 1 on any error)."""
-    from pogbench.validate import find_sessions, validate_session
+    from pogbench.checks.validate import find_sessions, validate_session
 
     found = find_sessions(sessions)
     if not found:
@@ -138,18 +153,18 @@ def validate(sessions: SessionArgs, as_json: bool = typer.Option(False, "--json"
     raise typer.Exit(0 if all(r.ok for r in reports) else 1)
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def recover(session: Path) -> None:
     """Finish a session left open by a crash (computes stats, marks it aborted)."""
+    from pogbench.checks.validate import validate_session
     from pogbench.collect.writer import finalize_session
-    from pogbench.validate import validate_session
 
     meta = finalize_session(session, "aborted")
     typer.echo(f"{meta.session_id}: {meta.stats.n_frames} frames recovered")
     typer.echo(validate_session(session, write=True).format())
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def annotate(
     sessions: SessionArgs,
     crops: bool = typer.Option(True, "--crops/--no-crops", help="Write normalized face/eye crops"),
@@ -158,9 +173,9 @@ def annotate(
     data_dir: DataDir = None,
 ) -> None:
     """Landmarks, head pose, blinks, gaze labels and normalized crops for each session."""
+    from pogbench.checks.validate import find_sessions
     from pogbench.collect.assets import face_model_path
     from pogbench.preprocess.annotate import annotate_session, annotation_summary
-    from pogbench.validate import find_sessions
 
     paths = get_paths(data_dir).ensure()
     model = face_model_path(paths.cache)
@@ -176,7 +191,7 @@ def annotate(
                    f"{summary['valid_labels_with_face']} (with face) → {out}")
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def blazegaze(
     sessions: SessionArgs,
     force: bool = typer.Option(False, help="Redo sessions that already have BlazeGaze features"),
@@ -190,9 +205,9 @@ def blazegaze(
     except ImportError:
         typer.echo("BlazeGaze needs PyTorch: uv sync --extra train", err=True)
         raise typer.Exit(1) from None
+    from pogbench.checks.validate import find_sessions
     from pogbench.collect.assets import blazegaze_model_path, face_model_path
     from pogbench.models.blazegaze.features import extract_session, load_features
-    from pogbench.validate import find_sessions
 
     paths = get_paths(data_dir).ensure()
     model_json, face = blazegaze_model_path(paths.cache), face_model_path(paths.cache)
@@ -222,8 +237,8 @@ def export_kaggle_cmd(
     data_dir: DataDir = None,
 ) -> None:
     """Build a Kaggle dataset folder (consent-filtered). Does not upload anything."""
+    from pogbench.checks.validate import find_sessions
     from pogbench.export.kaggle import export_kaggle
-    from pogbench.validate import find_sessions
 
     if visibility not in ("private", "public"):
         raise typer.BadParameter("visibility must be private or public")
@@ -240,7 +255,7 @@ def export_kaggle_cmd(
     typer.echo(f"  new version: kaggle datasets version -p \"{out}\" --dir-mode zip -m \"describe the change\"")
 
 
-@app.command("calibrate-camera")
+@app.command("calibrate-camera", rich_help_panel=SETUP)
 def calibrate_camera(
     images: Path,
     pattern: str = typer.Option("9x6", help="Inner corners, columns x rows"),
@@ -264,7 +279,7 @@ def calibrate_camera(
         typer.echo(f"saved to device profile {device}")
 
 
-@app.command()
+@app.command(rich_help_panel=COLLECTION)
 def simulate(
     out: Path,
     protocol: str = "quick_check",
@@ -279,7 +294,7 @@ def simulate(
         typer.echo(root)
 
 
-@app.command("make-example")
+@app.command("make-example", rich_help_panel=COLLECTION)
 def make_example(out: Path = Path("examples")) -> None:
     """Regenerate examples/session_example (tiny simulated session in the contract format)."""
     from pogbench.collect.simulate import simulate_session
@@ -296,7 +311,7 @@ def _g(v: object) -> str:
     return f"{v:.3g}" if isinstance(v, float) else str(v)
 
 
-@app.command()
+@app.command(rich_help_panel=EVALUATION)
 def evaluate(
     inputs: Annotated[list[Path], typer.Argument(help="An experiment YAML, or session folders / folders of sessions")],
     out: Path | None = typer.Option(None, help="Run folder (default runs/<experiment name>)"),
@@ -305,7 +320,7 @@ def evaluate(
     data_dir: DataDir = None,
 ) -> None:
     """Run the pipeline: validate, reference, predict, measure, compare, report (runs/<name>/)."""
-    from pogbench.runner import Experiment, load_experiment, run_experiment
+    from pogbench.evaluation.runner import Experiment, load_experiment, run_experiment
 
     paths = get_paths(data_dir)
     if len(inputs) == 1 and inputs[0].suffix in (".yaml", ".yml"):
@@ -328,7 +343,7 @@ def evaluate(
     typer.echo(f"report    {run / 'report.md'}")
 
 
-@app.command()
+@app.command(rich_help_panel=TRAINING)
 def train(
     experiment: Path,
     participants: str = typer.Option(..., help="Comma-separated ids of the training participants"),
@@ -337,12 +352,12 @@ def train(
     data_dir: DataDir = None,
 ) -> None:
     """Optional training: fit the population baseline on the training participants only."""
+    from pogbench.checks.validate import find_sessions, validate_session
     from pogbench.data.derived import load_derived
     from pogbench.data.sessions import load_session
+    from pogbench.evaluation.runner import load_experiment
     from pogbench.models.base import SessionInputs
-    from pogbench.models.train import save_artifact, train_landmark_ridge
-    from pogbench.runner import load_experiment
-    from pogbench.validate import find_sessions, validate_session
+    from pogbench.training.train import save_artifact, train_landmark_ridge
 
     paths = get_paths(data_dir)
     exp = load_experiment(experiment, paths.repo)
@@ -363,11 +378,11 @@ def train(
     typer.echo(f"use it with:  - {{model: landmark_ridge, artifact: {target}}}")
 
 
-@app.command("metrics-example")
+@app.command("metrics-example", rich_help_panel=EVALUATION)
 def metrics_example(out: Path | None = typer.Option(None, help="Run folder (default runs/metrics_example)")) -> None:
     """Run the worked example and check it against the hand-calculated answers."""
-    from pogbench.runner import load_experiment, run_experiment
-    from pogbench.worked_example import check_run
+    from pogbench.evaluation.runner import load_experiment, run_experiment
+    from pogbench.evaluation.worked_example import check_run
 
     paths = get_paths()
     folder = paths.repo / "examples" / "metrics_example"

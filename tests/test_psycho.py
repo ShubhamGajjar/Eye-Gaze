@@ -4,10 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.analysis.compare import compare_measures
-from pogbench.events import AOI, Trial, known_time, trial_timeline
-from pogbench.metrics.psycho import measure_trial
-from pogbench.metrics.settings import MeasureSettings
+from pogbench.evaluation.analysis.compare import compare_measures
+from pogbench.evaluation.events import AOI, Trial, known_time, trial_timeline
+from pogbench.evaluation.metrics.psycho import measure_trial
+from pogbench.evaluation.metrics.settings import MeasureSettings
 
 SETTINGS = MeasureSettings(window_ms=(0.0, 2000.0), min_coverage=0.5, min_look_ms=200.0, max_sample_gap_ms=100.0)
 TRIAL = Trial(session_id="S", participant_id="P", block=0, trial=0, condition="", t_start_ms=0.0, t_end_ms=4000.0,
@@ -174,7 +174,7 @@ def test_per_metric_window_override_is_applied():
     ("statistics: {min_participants: 1}", "at least 2"),
 ])
 def test_settings_that_would_be_ignored_are_refused(tmp_path, text, message):
-    from pogbench.metrics.settings import load_settings
+    from pogbench.evaluation.metrics.settings import load_settings
 
     path = tmp_path / "s.yaml"
     path.write_text(text, encoding="utf-8")

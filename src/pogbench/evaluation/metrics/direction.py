@@ -22,8 +22,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.events import Trial
-from pogbench.metrics.cv import nearest_index
+from pogbench.evaluation.events import Trial
+from pogbench.evaluation.metrics.cv import nearest_index
 
 LEFT, CENTRE, RIGHT, OFFSCREEN, NO_PREDICTION = "left", "centre", "right", "off-screen", "no prediction"
 COLUMNS = (LEFT, CENTRE, RIGHT)

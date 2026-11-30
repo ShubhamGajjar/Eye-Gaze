@@ -2,12 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.analysis.alignment import estimate_lag_ms
-from pogbench.analysis.inject import inject
 from pogbench.contracts.trace import TraceInfo
-from pogbench.events import AOI, Trial, sample_states
-from pogbench.metrics.cv import onset_lag_rows
-from pogbench.metrics.settings import SpatialSettings
+from pogbench.evaluation.analysis.alignment import estimate_lag_ms
+from pogbench.evaluation.analysis.inject import inject
+from pogbench.evaluation.events import AOI, Trial, sample_states
+from pogbench.evaluation.metrics.cv import onset_lag_rows
+from pogbench.evaluation.metrics.settings import SpatialSettings
 from pogbench.models.adapters.diagnostics import follow_displayed_dots, labels_to_aoi_centres
 
 
@@ -147,7 +147,7 @@ def test_offset_moves_instructed_aoi_samples():
 def test_a_prediction_ahead_of_the_target_is_not_reported_as_a_lag():
     """A pursuit trace that leads the dot by 100 ms correlates well, but eyes cannot lead a
     moving dot: such a 'lag' is a distorted fit, so it is unavailable with the reason."""
-    from pogbench.metrics.cv import spatial_measures
+    from pogbench.evaluation.metrics.cv import spatial_measures
 
     ref = moving_trace(600)
     lab = pd.DataFrame({"t_ms": ref["t_ms"], "block": 1, "trial": 0, "segment": 0, "phase": "pursuit",

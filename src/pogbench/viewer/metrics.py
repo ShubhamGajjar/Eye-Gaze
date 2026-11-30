@@ -24,24 +24,29 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from pogbench.analysis.compare import compare_measures
 from pogbench.contracts.tables import TARGET_PHASES
 from pogbench.data.derived import Derived
 from pogbench.data.sessions import Session
-from pogbench.events import known_time, sample_states, trial_timeline, trials_from_session
-from pogbench.groundtruth import from_labels
-from pogbench.metrics.cv import spatial_measures
-from pogbench.metrics.direction import (
+from pogbench.evaluation.analysis.compare import compare_measures
+from pogbench.evaluation.events import (
+    known_time,
+    sample_states,
+    trial_timeline,
+    trials_from_session,
+)
+from pogbench.evaluation.groundtruth import from_labels
+from pogbench.evaluation.metrics.cv import spatial_measures
+from pogbench.evaluation.metrics.direction import (
     NO_PREDICTION,
     classify_trace,
     direction_measures,
     near_boundary,
 )
-from pogbench.metrics.psycho import measure_trial
-from pogbench.metrics.settings import MeasureSettings
+from pogbench.evaluation.metrics.psycho import measure_trial
+from pogbench.evaluation.metrics.settings import MeasureSettings
+from pogbench.evaluation.runner import build_prediction
 from pogbench.models.base import SessionInputs
 from pogbench.models.blazegaze.features import FEATURES_FILE
-from pogbench.runner import build_prediction
 
 SCORED = "scored"
 # id → (label, pipeline prediction spec). The first available one in this order is the default.

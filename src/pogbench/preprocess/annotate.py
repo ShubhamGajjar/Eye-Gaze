@@ -22,6 +22,13 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from pogbench.checks.quality import (
+    flash_latency,
+    flash_onsets,
+    luminance,
+    region_stats,
+    sharpness,
+)
 from pogbench.data.sessions import Session, load_session
 from pogbench.geometry.angles import rotation_to_euler_deg, vector_to_pitchyaw
 from pogbench.geometry.camera import camera_matrix, intrinsics_from_fov, scale_intrinsics
@@ -29,13 +36,6 @@ from pogbench.geometry.normalization import EYE, FACE, normalize_image, normaliz
 from pogbench.manifest import build_manifest, sha256_file, write_json_atomic
 from pogbench.preprocess.face import N_LANDMARKS, FaceAnnotator, face_geometry
 from pogbench.preprocess.labels import frame_labels
-from pogbench.preprocess.quality import (
-    flash_latency,
-    flash_onsets,
-    luminance,
-    region_stats,
-    sharpness,
-)
 
 ANNOTATE_VERSION = 1
 BLINK_SCORE = 0.5

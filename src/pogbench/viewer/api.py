@@ -17,12 +17,12 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from pogbench.checks.validate import find_sessions
 from pogbench.config import Paths
 from pogbench.data.derived import load_derived
 from pogbench.data.sessions import load_session
-from pogbench.metrics.settings import MeasureSettings, load_settings
+from pogbench.evaluation.metrics.settings import MeasureSettings, load_settings
 from pogbench.preprocess.labels import frame_labels
-from pogbench.validate import find_sessions
 from pogbench.viewer.metrics import (
     COMPARE_METRICS,
     ESTIMATORS,

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from pogbench.contracts.trace import usable_label_mask
-from pogbench.metrics.cv import nearest_index
+from pogbench.evaluation.metrics.cv import nearest_index
 from pogbench.viewer.quickgaze import FIX_PHASES
 
 KINDS = ("offset", "affine", "quadratic")

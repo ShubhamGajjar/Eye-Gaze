@@ -35,6 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pogbench import __version__
+from pogbench.checks.validate import validate_session
 from pogbench.collect import assets
 from pogbench.collect.devices import DeviceProfile, list_profiles, load_profile, save_profile
 from pogbench.collect.protocol import (
@@ -49,7 +50,6 @@ from pogbench.collect.writer import SessionWriter, app_info, finalize_session
 from pogbench.config import Paths
 from pogbench.contracts import AppInfo, ProtocolRef, SessionCreate, SessionMeta
 from pogbench.hardware import platform_info
-from pogbench.validate import validate_session
 from pogbench.viewer.api import mount_viewer
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
