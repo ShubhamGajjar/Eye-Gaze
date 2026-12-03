@@ -1,8 +1,8 @@
 # Metric spec (workstream B)
 
 Everything here is a **demonstration definition** until B and the client agree on the real
-ones. The code is `src/pogbench/evaluation/metrics/psycho.py` (behavioural, per AOI trial) and
-`src/pogbench/evaluation/metrics/cv.py` (spatial); thresholds live in `configs/metrics/*.yaml` and are
+ones. The code is `src/eyegaze/evaluation/metrics/psycho.py` (behavioural, per AOI trial) and
+`src/eyegaze/evaluation/metrics/cv.py` (spatial); thresholds live in `configs/metrics/*.yaml` and are
 printed in every report under "Demonstration choices".
 
 ## Anchor events in our recordings
@@ -79,7 +79,7 @@ changes nothing.
 
 ## Hand-calculated cases (the worked example)
 
-`examples/metrics_example`, run with `uv run pogbench metrics-example`. Two AOIs (`ball` left,
+`examples/metrics_example`, run with `uv run eyegaze metrics-example`. Two AOIs (`ball` left,
 `star` right), 100 ms samples, cue 1.5 s into each 4.5 s trial, window `[cue, cue + 2000)`.
 Times below are relative to the cue.
 
@@ -122,7 +122,7 @@ nine tiles (`top-left`, `top-centre`, … `bottom-right`) plus off-screen and no
 reference class is the tile holding the dot's centre, the prediction's is the tile holding the
 estimate; a tile's column is always the third above. `boundary_margin` then also drops frames
 that close (as a fraction of the height) to the two lines across. Shown in the viewer (per frame
-and per session); not yet a row in the `pogbench evaluate` report. Dots placed near a line (the
+and per session); not yet a row in the `eyegaze evaluate` report. Dots placed near a line (the
 edge dots at 30 % / 70 % are ~3 % of the screen from it) flip tile with a few millimetres of error.
 
 **Hand-calculated case (worked example, 180 frames at 100 ms):**
@@ -136,7 +136,7 @@ Trial 1's late shift gives 2 right→left and its lost face 2 *no prediction*; t
 samples give 1 right→left and 1 right→centre; trial 3 loses 7 frames to the face and 6 to dropped
 frames; trial 4's return to the ball gives 19 right→left plus 1 lost frame. Accuracy 141/180 =
 0.783 (0.860 of predicted frames), no prediction 16/180, κ = 9858/13630 = 0.723, recall left 0.969 /
-right 0.681, precision left 0.738 / centre 0 / right 1.0 — all checked by `pogbench metrics-example`.
+right 0.681, precision left 0.738 / centre 0 / right 1.0 — all checked by `eyegaze metrics-example`.
 
 ## Spatial metrics (`evaluation/metrics/cv.py`)
 

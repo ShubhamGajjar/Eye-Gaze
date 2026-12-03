@@ -230,7 +230,7 @@ Thumbs.db
 .vscode/
 
 # Recordings never go in git: faces are personal data. Anchored to the repo root
-# so the package folder src/pogbench/data/ is NOT ignored.
+# so the package folder src/eyegaze/data/ is NOT ignored.
 /data/
 /runs/
 *.mp4

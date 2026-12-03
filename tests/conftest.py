@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from pogbench.collect.simulate import simulate_session
-from pogbench.config import Paths
+from eyegaze.collect.simulate import simulate_session
+from eyegaze.config import Paths
 
 
 @pytest.fixture(scope="session")

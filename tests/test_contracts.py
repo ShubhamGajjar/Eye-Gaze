@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from pogbench.contracts import Consent, Participant, SessionMeta
-from pogbench.contracts.session import check_consent
+from eyegaze.contracts import Consent, Participant, SessionMeta
+from eyegaze.contracts.session import check_consent
 
 
 def test_meta_roundtrip(sim_root):
@@ -39,7 +39,7 @@ def test_minors_need_guardian_and_assent_and_never_public(age):
 
 
 def test_head_check_phase_is_never_a_label():
-    from pogbench.contracts.tables import EVENT_TYPES, PHASES, TARGET_PHASES
+    from eyegaze.contracts.tables import EVENT_TYPES, PHASES, TARGET_PHASES
 
     assert "head_check" in PHASES and "head_check" not in TARGET_PHASES
     assert {"head_reference", "head_check"} <= EVENT_TYPES

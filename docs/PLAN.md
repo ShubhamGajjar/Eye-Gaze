@@ -233,3 +233,10 @@ Decided while building the dataset workstream (A):
   (`tuning/`), and `pogbench --help` groups the commands the same way. `pogbench tune` applies
   the rule above: settings are chosen on dev participants only, and `best.yaml` scores the
   locked test participants once.
+- **`pogbench` is renamed `eyegaze`, and `uv run eyegaze` opens the app (2026-12-03).** On
+  request: the package is `src/eyegaze/`, the command is `eyegaze`, and running it with no
+  command starts the app (the `collect` command is gone; `--port`, `--no-open`, `--data-dir`
+  move to `eyegaze` itself). The env vars are `EYEGAZE_DATA_DIR` and `EYEGAZE_DEVICE`; the
+  `POGBENCH_*` names still work. Names inside the data files keep the old spelling so every
+  recording stays valid without a schema bump: `app.pogbench_version` in `meta.json`,
+  `pogbench_version` in manifests and the schedule schema `pogbench.schedule/1`.

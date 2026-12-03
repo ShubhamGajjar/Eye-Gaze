@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.evaluation.analysis.agreement import cohen_kappa
-from pogbench.evaluation.events import AOI, Trial
-from pogbench.evaluation.metrics.direction import (
+from eyegaze.evaluation.analysis.agreement import cohen_kappa
+from eyegaze.evaluation.events import AOI, Trial
+from eyegaze.evaluation.metrics.direction import (
     CENTRE,
     LEFT,
     NO_PREDICTION,

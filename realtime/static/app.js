@@ -272,7 +272,7 @@ function draw() {
     const k = S.calib;
     if (k.index !== anchor.index) anchor = { index: k.index, t0: performance.now() - k.elapsed_ms };
     const e = performance.now() - anchor.t0;
-    const r = Math.max(6, 0.4 * pxPerCm) * (1 + 2 * Math.max(0, 1 - e / k.shrink_ms));  // 4 mm dot, as in pogbench
+    const r = Math.max(6, 0.4 * pxPerCm) * (1 + 2 * Math.max(0, 1 - e / k.shrink_ms));  // 4 mm dot, as in eyegaze
     dot(k.target[0] * W, k.target[1] * H, r, "#ffffff");
     dot(k.target[0] * W, k.target[1] * H, 2, "#202020");
   }

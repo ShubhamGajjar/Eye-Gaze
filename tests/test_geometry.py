@@ -1,25 +1,25 @@
 import numpy as np
 import pytest
 
-from pogbench.geometry.angles import (
+from eyegaze.geometry.angles import (
     angular_error_deg,
     pitchyaw_to_vector,
     rotation_to_euler_deg,
     vector_to_pitchyaw,
 )
-from pogbench.geometry.camera import (
+from eyegaze.geometry.camera import (
     distance_from_iris,
     focal_from_iris,
     intrinsics_from_fov,
     scale_intrinsics,
 )
-from pogbench.geometry.normalization import (
+from eyegaze.geometry.normalization import (
     FACE,
     normalize_image,
     normalize_vector,
     normalizing_rotation,
 )
-from pogbench.geometry.screen import (
+from eyegaze.geometry.screen import (
     camera_to_screen_mm,
     intersect_screen,
     screen_mm_to_camera,

@@ -2,7 +2,7 @@ import json
 
 import pandas as pd
 
-from pogbench.checks.validate import find_sessions, validate_session
+from eyegaze.checks.validate import find_sessions, validate_session
 
 
 def test_simulated_session_passes(sim_root):

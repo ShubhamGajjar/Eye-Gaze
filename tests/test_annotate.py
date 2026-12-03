@@ -1,15 +1,15 @@
-"""Runs the real MediaPipe model; skipped until `pogbench fetch-assets` has cached it."""
+"""Runs the real MediaPipe model; skipped until `eyegaze fetch-assets` has cached it."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.collect.assets import face_model_path
-from pogbench.config import get_paths
-from pogbench.preprocess.annotate import annotate_session
+from eyegaze.collect.assets import face_model_path
+from eyegaze.config import get_paths
+from eyegaze.preprocess.annotate import annotate_session
 
 MODEL = face_model_path(get_paths().cache, download=False)
-pytestmark = [pytest.mark.needs_model, pytest.mark.skipif(not MODEL.is_file(), reason="run `pogbench fetch-assets`")]
+pytestmark = [pytest.mark.needs_model, pytest.mark.skipif(not MODEL.is_file(), reason="run `eyegaze fetch-assets`")]
 
 
 def test_annotate_runs_end_to_end_on_simulated_session(sim_root, tmp_path):

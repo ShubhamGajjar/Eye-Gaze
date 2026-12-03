@@ -1,8 +1,8 @@
 import pandas as pd
 
-from pogbench.evaluation.analysis.compare import COMPARISON_COLUMNS, compare_measures, summarize
-from pogbench.evaluation.metrics.psycho import Measure
-from pogbench.evaluation.metrics.settings import StatisticsSettings
+from eyegaze.evaluation.analysis.compare import COMPARISON_COLUMNS, compare_measures, summarize
+from eyegaze.evaluation.metrics.psycho import Measure
+from eyegaze.evaluation.metrics.settings import StatisticsSettings
 
 
 def m(value, outcome="ok", metric="latency_ms", reason=""):

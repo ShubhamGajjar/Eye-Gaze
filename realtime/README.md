@@ -4,10 +4,10 @@ A real-time point-of-gaze tracker for workstream B. It shows where on the screen
 looking, live from an ordinary webcam, on a laptop CPU (no GPU). It calibrates to each person in
 about 25 seconds and saves every frame to a CSV.
 
-It lives in its own folder with its own environment. It doesn't import or change `pogbench`,
+It lives in its own folder with its own environment. It doesn't import or change `eyegaze`,
 and runs next to it:
 
-- **`pogbench blazegaze`** (in `src/pogbench/models/blazegaze/`) scores **recorded** sessions
+- **`eyegaze blazegaze`** (in `src/eyegaze/models/blazegaze/`) scores **recorded** sessions
   offline. It uses the TF.js weights from WebEyeTrack's browser demo, run in PyTorch and NumPy.
 - **`realtime/`** (this folder) runs the model **live** on the webcam. It uses the WebEyeTrack
   Python package's Keras weights (`blazegaze_mpiifacegaze.keras`) in TensorFlow. It also adds
@@ -25,7 +25,7 @@ uv sync
 uv run python app.py            # opens http://127.0.0.1:8770 in your browser
 ```
 
-`third_party/` is gitignored. It is the same commit `pogbench` pins in `collect/assets.py`,
+`third_party/` is gitignored. It is the same commit `eyegaze` pins in `collect/assets.py`,
 with our patch applied (see below).
 
 More ways to run it:
@@ -109,12 +109,12 @@ no gaze estimate.
 |---|---|---|
 | **Face tracking in MediaPipe VIDEO mode.** Our own landmarker follows the face across frames; WebEyeTrack re-detects it every frame in IMAGE mode | Steadier landmarks give a steadier gaze and fewer lost faces | On a pilot participant wearing glasses, the face was found in 727 of 727 frames instead of 659, and jitter during fixations fell from 2.12 to 0.81 cm. Landmarks take 6.6 ms instead of 7.4 ms. Accuracy improved in 3 of 4 same-frame comparisons, but fast pursuit for that participant got worse (4.99 to 6.04 cm) |
 | **One Euro smoothing** (min cutoff 0.3 Hz, beta 0.02) instead of the upstream demo's Kalman settings | It smooths hard while the eyes are still and follows quickly when they move | On a live recording: 67 ms lag instead of 133 ms, residual error 0.94 instead of 1.26 cm, slightly less jitter |
-| **Calibration that checks itself.** 9 calibration dots (pogbench's adult grid), then 5 check dots (pogbench's validation positions). Six methods are tried: {pretrained, fine-tuned head} × {no correction, per-axis shift and scale, full affine}. The best on the check dots is kept | The best method differed: fine-tuning alone won on the pilot recordings, but a live session's vertical offset needed the affine fit | Live session: 5.6 cm uncalibrated to 3.3 cm on the check dots |
+| **Calibration that checks itself.** 9 calibration dots (eyegaze's adult grid), then 5 check dots (eyegaze's validation positions). Six methods are tried: {pretrained, fine-tuned head} × {no correction, per-axis shift and scale, full affine}. The best on the check dots is kept | The best method differed: fine-tuning alone won on the pilot recordings, but a live session's vertical offset needed the affine fit | Live session: 5.6 cm uncalibrated to 3.3 cm on the check dots |
 | **Every calibration restarts from the pretrained weights.** Upstream adapts on top of earlier calibrations | Old samples from another head position shouldn't leak in. Upstream's pruning of old samples also crashes once they are 60 s old (it indexes a list with a timestamp) | Recalibrating works at any time |
 | **Faster calibration fit.** The frozen encoder runs once per sample, and only the small head runs for each method | The fit took about 10 s with the screen frozen on the last dot | About 1.7 s, with a "working out your calibration" message |
 | **Vectorized head-pose code.** Two per-landmark Python loops in WebEyeTrack's 3-D face reconstruction | 35 ms per frame on its own made 30 fps impossible | 2 ms per frame, identical results (within 2e-5 cm) |
 | **Compatibility patch** (`patches/webeyetrack.patch`) | Upstream targets Python 3.10, TF 2.11 and MediaPipe 0.10 | Fixes dataclass defaults that fail on Python 3.11+, removes an unused `mediapipe.python` import, passes the model path as a string, and fills MediaPipe 1.x's `None` landmark fields. The vectorized code above is in the same patch |
-| **Browser UI and CSV output** | A clear, step-by-step tool in the style of the pogbench recorder | The page shows the camera with tracked eyes, the eye strip, hints, accuracy in plain words, and test rings. It warns when the camera sends no video and reconnects by itself |
+| **Browser UI and CSV output** | A clear, step-by-step tool in the style of the eyegaze recorder | The page shows the camera with tracked eyes, the eye strip, hints, accuracy in plain words, and test rings. It warns when the camera sends no video and reconnects by itself |
 
 ## Output
 
@@ -126,11 +126,11 @@ video_id, frame_idx, timestamp_ms, gaze_x_px, gaze_y_px, gaze_x_cm, gaze_y_cm, t
 
 - **`smoothed`:** 0 for the raw estimate, 1 for the One Euro-smoothed one. Both rows share
   `frame_idx` and `timestamp_ms`.
-- **Coordinates:** pogbench's convention. Origin at the top-left of the screen, x right, y down,
+- **Coordinates:** eyegaze's convention. Origin at the top-left of the screen, x right, y down,
   `_px` in CSS pixels. Values are not clipped, so off-screen gaze stays visible.
 - **`tracking_status`:** `ok`, `blink` or `no_face`; gaze is empty for the last two.
 - **`timestamp_ms`:** milliseconds since the app started, taken when the frame arrived from the
-  camera driver. It is not the browser clock of pogbench recordings.
+  camera driver. It is not the browser clock of eyegaze recordings.
 - **`calibration.json`:** next to the CSV, holding the chosen method, its error on the check dots
   (overall and per dot), every method's error, the correction matrix and samples per dot.
 
@@ -143,7 +143,7 @@ On an AMD Ryzen AI 9 HX 370 laptop CPU under Windows 11, with no GPU:
   webcam's 30 fps is the limit. 1920×1080 is similar (16.7 ms).
 - **Tracking.** The face and eyes were tracked in 98–99% of frames in three live sessions.
 - **Accuracy.** In a live session, 3.3 cm on the 5 check dots after calibration (5.6 cm before)
-  on a 28.6 cm wide screen, roughly 3–4° at 55 cm. On the pogbench pilot recordings (5-point
+  on a 28.6 cm wide screen, roughly 3–4° at 55 cm. On the eyegaze pilot recordings (5-point
   calibration, pursuit frames as the test), 2.8 and 5.8 cm.
 
 ## Limits
@@ -169,7 +169,7 @@ On an AMD Ryzen AI 9 HX 370 laptop CPU under Windows 11, with no GPU:
 | `engine.py` | Camera thread (reconnects if the camera drops), face-check hints, the 14-dot calibration, CSV logging, and the state the page shows |
 | `gazert.py` | The tracker: VIDEO-mode landmarks, then BlazeGaze, then the per-person correction; the six calibration methods; One Euro smoothing; screen geometry; CSV writer |
 | `bench.py` | CPU speed of the full pipeline on a frame folder or the webcam |
-| `static/` | The page (plain HTML, CSS and JS, styled like the pogbench recorder) |
+| `static/` | The page (plain HTML, CSS and JS, styled like the eyegaze recorder) |
 | `patches/webeyetrack.patch` | Our changes to WebEyeTrack at commit 75fbd2f |
 
 ## Troubleshooting

@@ -27,7 +27,7 @@ Frames, stimulus draws, key presses and spoken cues are all stamped with the bro
 reports when the camera captured it (`captureTime` in Chrome). The bitmap is snapshotted in
 the same callback, then JPEG-encoded in a worker, so each saved image is the frame its
 timestamp describes. If that callback stalls, a watchdog falls back to polling and records
-`t_source = raf_poll`. White sync flashes at the start and end let `pogbench annotate`
+`t_source = raf_poll`. White sync flashes at the start and end let `eyegaze annotate`
 measure the end-to-end delay (display + camera) and correct the label lookup for it.
 
 ## Frames as JPEGs instead of a video file

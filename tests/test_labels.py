@@ -1,9 +1,9 @@
 import numpy as np
 import pandas as pd
 
-from pogbench.contracts.tables import TARGET_PHASES
-from pogbench.data.sessions import load_session
-from pogbench.preprocess.labels import frame_labels
+from eyegaze.contracts.tables import TARGET_PHASES
+from eyegaze.data.sessions import load_session
+from eyegaze.preprocess.labels import frame_labels
 
 
 def test_labels_cover_every_frame(sim_root):

@@ -5,10 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.evaluation.events import AOI, Trial
-from pogbench.evaluation.groundtruth import from_annotations, read_annotations
-from pogbench.evaluation.metrics.psycho import measure_trial
-from pogbench.evaluation.metrics.settings import MeasureSettings
+from eyegaze.evaluation.events import AOI, Trial
+from eyegaze.evaluation.groundtruth import from_annotations, read_annotations
+from eyegaze.evaluation.metrics.psycho import measure_trial
+from eyegaze.evaluation.metrics.settings import MeasureSettings
 
 T = np.arange(0.0, 3000.0, 33.3)
 

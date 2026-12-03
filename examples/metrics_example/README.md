@@ -5,7 +5,7 @@ Four 2-object AOI trials in the recorder's own formats (`SYN01_example/`: `meta.
 instead of video: an exact reference and an imperfect prediction, both sampled every 100 ms.
 
 ```bash
-uv run pogbench metrics-example     # runs it and checks every number against expected.json
+uv run eyegaze metrics-example      # runs it and checks every number against expected.json
 uv run python examples/metrics_example/make_example.py   # regenerates SYN01_example/ (deterministic)
 ```
 

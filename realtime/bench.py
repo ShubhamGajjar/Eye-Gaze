@@ -52,7 +52,7 @@ def frames_from_camera(index: int, seconds: float, size: tuple[int, int]):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--frames", type=Path, help="folder of .jpg frames (e.g. a pogbench session)")
+    src.add_argument("--frames", type=Path, help="folder of .jpg frames (e.g. a eyegaze session)")
     src.add_argument("--camera", type=int, help="webcam index")
     ap.add_argument("--n", type=int, default=300, help="frames to time (folder mode)")
     ap.add_argument("--seconds", type=float, default=15, help="duration (camera mode)")

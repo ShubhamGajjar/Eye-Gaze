@@ -1,7 +1,7 @@
 """BlazeGaze (via WebEyeTrack) behind one call per frame, plus the screen geometry and the
 per-frame CSV format handed to the metrics side.
 
-Coordinates follow pogbench: origin at the top-left of the screen, x right, y down. WebEyeTrack
+Coordinates follow eyegaze: origin at the top-left of the screen, x right, y down. WebEyeTrack
 predicts ``norm_pog`` in [-0.5, 0.5]^2 with the origin at the screen centre and +y down.
 """
 
@@ -89,7 +89,7 @@ class GazeTracker:
         self._pretrained = self.wet.blazegaze.gaze_mlp.get_weights()
         self.correction: np.ndarray | None = None  # 2x3 map applied after the model
         # Our own landmarker in VIDEO mode, which follows the face from frame to frame instead
-        # of detecting it afresh every frame like WebEyeTrack's IMAGE mode. On the pogbench
+        # of detecting it afresh every frame like WebEyeTrack's IMAGE mode. On the eyegaze
         # pilots it kept the face in 727/727 frames instead of 659/727 for one participant and
         # cut their gaze jitter in fixations 2.6x (0.81 vs 2.12 cm sample to sample).
         self._landmarker = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
@@ -144,7 +144,7 @@ class GazeTracker:
         ``check_set`` holds the samples of the separate check dots.
 
         Methods: {pretrained, adapted} model x {no correction, per-axis offset and scale,
-        full affine}. On the pogbench pilots (5 calibration dots) the affine fit overfitted, but
+        full affine}. On the eyegaze pilots (5 calibration dots) the affine fit overfitted, but
         in a live 9-dot session the error was mostly a vertical offset that adaptation alone
         did not remove, so which one helps depends on the session; measuring it is the fix.
 

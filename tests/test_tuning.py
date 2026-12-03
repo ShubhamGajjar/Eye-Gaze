@@ -7,12 +7,12 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from pogbench.cli import app
-from pogbench.collect.simulate import simulate_session
-from pogbench.config import Paths
-from pogbench.evaluation.runner import Experiment, variant_name
-from pogbench.tuning import tune as tuning
-from pogbench.tuning.tune import candidates, read_tune_block, run_tuning
+from eyegaze.cli import app
+from eyegaze.collect.simulate import simulate_session
+from eyegaze.config import Paths
+from eyegaze.evaluation.runner import Experiment, variant_name
+from eyegaze.tuning import tune as tuning
+from eyegaze.tuning.tune import candidates, read_tune_block, run_tuning
 from test_viewer import _annotate_synthetic
 
 REPO = Path(__file__).resolve().parents[1]
@@ -94,4 +94,4 @@ def test_evaluate_refuses_a_tuning_experiment(tmp_path):
                    "tune: {dev_participants: [A], base: {model: noisy_oracle}, grid: {filter: [null]}}\n",
                    encoding="utf-8")
     result = CliRunner().invoke(app, ["evaluate", str(exp)])
-    assert result.exit_code == 2 and "pogbench tune" in result.output
+    assert result.exit_code == 2 and "eyegaze tune" in result.output

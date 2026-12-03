@@ -17,9 +17,9 @@ and cached even if deleted later.
 ## Build the folder
 
 ```bash
-uv run pogbench validate data/raw
-uv run pogbench annotate data/raw          # adds face/eye crops and gaze labels
-uv run pogbench export kaggle data/raw \
+uv run eyegaze validate data/raw
+uv run eyegaze annotate data/raw           # adds face/eye crops and gaze labels
+uv run eyegaze export kaggle data/raw \
     --out data/exports/v1 --owner <kaggle-username> --slug webcam-gaze-cs5330
 ```
 

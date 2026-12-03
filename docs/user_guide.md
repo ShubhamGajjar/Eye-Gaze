@@ -6,23 +6,23 @@ The pipeline runs in five stages, and the package folders follow them: `collect/
 
 ```bash
 # 1 data collection: prepare each recording once
-uv run pogbench annotate data/raw                                    # labels, landmarks, crops
-uv run pogbench blazegaze data/raw                                   # BlazeGaze features (--extra train)
+uv run eyegaze annotate data/raw                                     # labels, landmarks, crops
+uv run eyegaze blazegaze data/raw                                    # BlazeGaze features (--extra train)
 # 2 checks and audits
-uv run pogbench validate data/raw                                    # data contract (evaluate re-checks)
+uv run eyegaze validate data/raw                                     # data contract (evaluate re-checks)
 # 3 training (optional)
-uv run pogbench train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
+uv run eyegaze train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
 # 4 testing and evaluation
-uv run pogbench evaluate configs/experiments/recorded_sessions.yaml  # → runs/recorded_sessions/
-uv run pogbench evaluate data/raw/<session>                          # quick run with the defaults
-uv run pogbench metrics-example                                      # worked example vs hand-calculated answers
+uv run eyegaze evaluate configs/experiments/recorded_sessions.yaml   # → runs/recorded_sessions/
+uv run eyegaze evaluate data/raw/<session>                           # quick run with the defaults
+uv run eyegaze metrics-example                                       # worked example vs hand-calculated answers
 # 5 tuning
-uv run pogbench tune configs/experiments/tune_blazegaze.yaml         # → runs/tune_blazegaze-tuning/
+uv run eyegaze tune configs/experiments/tune_blazegaze.yaml          # → runs/tune_blazegaze-tuning/
 ```
 
 ## What a run does
 
-1. **Validate** each session (`pogbench validate` rules). A malformed session is *rejected* and
+1. **Validate** each session (`eyegaze validate` rules). A malformed session is *rejected* and
    listed with its errors; it is never scored.
 2. **Data checks** on top of the validator: sync flash detected, capture-time stamps, camera
    intrinsics source, `frames.csv` order, possible duplicate participants.
@@ -73,7 +73,7 @@ layout) makes that session's reference or variant *unavailable* with the reason;
 
 ## Tuning (stage 5)
 
-`pogbench tune EXPERIMENT` tries prediction settings and keeps the best one by a single metric,
+`eyegaze tune EXPERIMENT` tries prediction settings and keeps the best one by a single metric,
 without ever evaluating the test participants:
 
 1. The experiment's `tune:` block lists four things:
@@ -88,14 +88,14 @@ without ever evaluating the test participants:
    dev sessions only, saved in `runs/<name>-tuning/` with the usual report. The ranking goes into
    `tuning.csv` and `tuning.json`.
 3. `best.yaml` is an experiment over the test sessions only, holding the winner and the untuned
-   base. Run it once, at the end: `uv run pogbench evaluate runs/<name>-tuning/best.yaml`.
+   base. Run it once, at the end: `uv run eyegaze evaluate runs/<name>-tuning/best.yaml`.
 
 Metric definitions (the settings YAML) are never tuned. Tuning refuses to run in two cases:
 when everyone is in `dev_participants`, and when a dev id and a test id may be the same person.
-`pogbench evaluate` refuses an experiment that has a `tune:` block. For an example, see
+`eyegaze evaluate` refuses an experiment that has a `tune:` block. For an example, see
 `configs/experiments/tune_blazegaze.yaml`.
 
 ## Writing an experiment
 
-See the docstring of `src/pogbench/evaluation/runner.py` and `configs/experiments/recorded_sessions.yaml`.
+See the docstring of `src/eyegaze/evaluation/runner.py` and `configs/experiments/recorded_sessions.yaml`.
 Settings live in `configs/metrics/`; copy `demonstration.yaml` to change a threshold.

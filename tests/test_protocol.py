@@ -1,6 +1,6 @@
 import pytest
 
-from pogbench.collect.protocol import (
+from eyegaze.collect.protocol import (
     ScreenGeom,
     compile_protocol,
     list_protocols,

@@ -7,11 +7,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import pogbench.evaluation.runner as runner
-from pogbench.contracts.trace import TraceInfo, write_trace
-from pogbench.evaluation.runner import build_prediction, check_variant_names, variant_name
-from pogbench.models import MODELS
-from pogbench.models.base import AdapterSpec, Prediction, SessionInputs
+import eyegaze.evaluation.runner as runner
+from eyegaze.contracts.trace import TraceInfo, write_trace
+from eyegaze.evaluation.runner import build_prediction, check_variant_names, variant_name
+from eyegaze.models import MODELS
+from eyegaze.models.base import AdapterSpec, Prediction, SessionInputs
 
 
 def _inputs(tmp_path, pid="P1"):
@@ -101,7 +101,7 @@ def test_cache_never_reuses_a_prediction_from_a_different_training_set(tmp_path)
 def test_point_target_diagnostics_are_scored_for_direction_on_point_targets_only():
     """geometry_check only has samples at point targets. Frames that carry just an AOI label
     (displayed-target AOI trials, hand coding) must not count against it as "no prediction"."""
-    from pogbench.evaluation.runner import direction_reference
+    from eyegaze.evaluation.runner import direction_reference
 
     geo = TraceInfo(source="model:geometry_check", kind="prediction",
                     model={"name": "geometry_check", "point_targets_only": True})

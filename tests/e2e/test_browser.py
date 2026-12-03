@@ -15,9 +15,9 @@ import time
 
 import pytest
 
-from pogbench.checks.validate import validate_session
-from pogbench.config import Paths
-from pogbench.hardware import find_chrome
+from eyegaze.checks.validate import validate_session
+from eyegaze.config import Paths
+from eyegaze.hardware import find_chrome
 
 playwright = pytest.importorskip("playwright.sync_api")
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(find_chrome() is None, reason="Chrome not installed")]
@@ -33,8 +33,8 @@ def _free_port() -> int:
 def server(tmp_path):
     import uvicorn
 
-    from pogbench.collect.server import create_app
-    from pogbench.config import get_paths
+    from eyegaze.collect.server import create_app
+    from eyegaze.config import get_paths
 
     paths = Paths(repo=get_paths().repo, data=tmp_path / "data").ensure()
     real_cache = get_paths().cache
@@ -66,8 +66,8 @@ def test_quick_check_records_a_valid_session(server):
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"{url}/record?auto=1&protocol=quick_check")
-        page.wait_for_function("window.__pogbench && window.__pogbench.result", timeout=120_000)
-        result = page.evaluate("JSON.stringify(window.__pogbench.result)")
+        page.wait_for_function("window.__eyegaze && window.__eyegaze.result", timeout=120_000)
+        result = page.evaluate("JSON.stringify(window.__eyegaze.result)")
         browser.close()
     assert not errors, errors
     result = json.loads(result)

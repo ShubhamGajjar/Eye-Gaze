@@ -39,7 +39,7 @@ the one rename is marked and needs the team's agreement (CLAUDE.md, "Contract ch
 | # | Issue | Proposed change |
 |---|---|---|
 | 7 | "Usable label" was defined three ways (`target_trace` used `label_valid` only) | **Done in C's code:** `contracts.trace.usable_label_mask`, used by `target_trace`, the baseline and calibration. Suggest a `label_usable` column in `labels.parquet` with the same rule |
-| 8 | Camera intrinsics are `fov_prior` in every session; `data/devices/mbp5/calibration` has 2 photos | 15–20 checkerboard views per laptop (`pogbench calibrate-camera`); angular errors and crops are approximate until then |
+| 8 | Camera intrinsics are `fov_prior` in every session; `data/devices/mbp5/calibration` has 2 photos | 15–20 checkerboard views per laptop (`eyegaze calibrate-camera`); angular errors and crops are approximate until then |
 | 9 | `frames.csv` rows are not in frame order (row 0 is frame 1) | Sort on finalize in `writer.py`; loaders already sort |
 | 10 | `PFVLJJ` fell back to `rvfc_presentation` timestamps without a validator warning | Warn when `timestamp_source != rvfc_captureTime` |
 | 11 | `block_role: train` reads like a participant split | **Rename (needs agreement):** `task`; participants are split by `splits.py`, not by block |

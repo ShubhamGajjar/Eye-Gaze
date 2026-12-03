@@ -3,12 +3,12 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from pogbench.collect.assets import face_model_path
-from pogbench.collect.server import create_app
-from pogbench.collect.simulate import simulate_session
-from pogbench.config import get_paths
-from pogbench.viewer.api import create_viewer_app
-from pogbench.viewer.quickgaze import fit_quick_gaze, iris_offsets
+from eyegaze.collect.assets import face_model_path
+from eyegaze.collect.server import create_app
+from eyegaze.collect.simulate import simulate_session
+from eyegaze.config import get_paths
+from eyegaze.viewer.api import create_viewer_app
+from eyegaze.viewer.quickgaze import fit_quick_gaze, iris_offsets
 
 MODEL = face_model_path(get_paths().cache, download=False)
 
@@ -115,9 +115,9 @@ def test_quick_gaze_scores_on_held_out_blocks_without_validation():
 
 
 @pytest.mark.needs_model
-@pytest.mark.skipif(not MODEL.is_file(), reason="run `pogbench fetch-assets`")
+@pytest.mark.skipif(not MODEL.is_file(), reason="run `eyegaze fetch-assets`")
 def test_annotated_session_gets_landmarks_and_estimate(viewer):
-    from pogbench.preprocess.annotate import annotate_session
+    from eyegaze.preprocess.annotate import annotate_session
 
     client, root, paths = viewer
     annotate_session(root, paths.derived, MODEL, crops=True)
@@ -131,12 +131,12 @@ def test_annotated_session_gets_landmarks_and_estimate(viewer):
 
 
 def _annotate_synthetic(root, derived_root):
-    """Write what `pogbench annotate` would, for a simulated session: real stimulus labels, a
+    """Write what `eyegaze annotate` would, for a simulated session: real stimulus labels, a
     face in every frame, and iris landmarks that follow the dot (so the baseline can learn them)."""
     import json
 
-    from pogbench.data.sessions import load_session
-    from pogbench.preprocess.labels import frame_labels
+    from eyegaze.data.sessions import load_session
+    from eyegaze.preprocess.labels import frame_labels
 
     s = load_session(root)
     lab = frame_labels(s).sort_values("t_ms").reset_index(drop=True)
@@ -164,7 +164,7 @@ def test_unannotated_session_says_how_to_get_metrics(viewer):
 
 
 def test_viewer_metrics_are_the_pipelines_and_add_up_from_the_frames(viewer):
-    from pogbench.viewer.metrics import CALIBRATION_NOTE, SCORED
+    from eyegaze.viewer.metrics import CALIBRATION_NOTE, SCORED
 
     client, root, paths = viewer
     _annotate_synthetic(root, paths.derived)
@@ -201,12 +201,12 @@ def test_viewer_defaults_to_blazegaze_when_features_exist(viewer):
     """With BlazeGaze features the default estimate is BlazeGaze + offset; others stay selectable."""
     import json
 
-    from pogbench.collect.assets import blazegaze_model_path
-    from pogbench.models.blazegaze.features import FEATURES_FILE, weights_sha256
+    from eyegaze.collect.assets import blazegaze_model_path
+    from eyegaze.models.blazegaze.features import FEATURES_FILE, weights_sha256
 
     weights = blazegaze_model_path(get_paths().cache, download=False)
     if not weights.is_file():
-        pytest.skip("run `pogbench fetch-assets`")
+        pytest.skip("run `eyegaze fetch-assets`")
     client, root, paths = viewer
     _annotate_synthetic(root, paths.derived)
     lab = pd.read_parquet(paths.derived / root.name / "labels.parquet")
@@ -241,7 +241,7 @@ def test_results_page_compares_every_estimator_with_the_viewers_numbers(viewer, 
     base = res["landmark_ridge"]
     assert base["available"] and base["values"]["error_mm"] < 5  # the iris follows the dot exactly
     if not res["blazegaze_offset"]["available"]:  # no BlazeGaze features in this folder
-        assert "pogbench blazegaze" in res["blazegaze_offset"]["reason"]
+        assert "eyegaze blazegaze" in res["blazegaze_offset"]["reason"]
     m = client.get(f"/api/view/sessions/{root.name}/timeline", params={"estimator": "landmark_ridge"}).json()["metrics"]
     spatial = {(r["scope"], r["metric"]): r["value"] for r in m["spatial"]}
     assert base["values"]["error_mm"] == pytest.approx(spatial[("evaluation", "error_mm_median")])

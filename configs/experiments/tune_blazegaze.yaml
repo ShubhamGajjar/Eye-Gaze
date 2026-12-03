@@ -1,9 +1,9 @@
 name: tune_blazegaze
 description: >
-  Stage 5 example (`pogbench tune`): choose BlazeGaze's calibration and smoothing on the
+  Stage 5 example (`eyegaze tune`): choose BlazeGaze's calibration and smoothing on the
   development participants, then score the winner once on the locked test participant with the
   best.yaml it writes. With 3 recordings this only shows the mechanics; tune for real once there
-  are 10-15 people. Needs `uv run pogbench blazegaze data/raw` first.
+  are 10-15 people. Needs `uv run eyegaze blazegaze data/raw` first.
 sessions: [data/raw]
 settings: configs/metrics/demonstration.yaml
 tune:

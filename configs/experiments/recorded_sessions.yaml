@@ -4,7 +4,7 @@ description: >
   the landmark baseline with personal calibration (raw and median-filtered), a leave-one-
   participant-out population baseline, WebEyeTrack's pretrained BlazeGaze (as published with its
   affine calibration, with no calibration, and with a 2-number offset calibration; features from
-  `pogbench blazegaze`), and diagnostics (geometry check, injected delay and jitter).
+  `eyegaze blazegaze`), and diagnostics (geometry check, injected delay and jitter).
 sessions: [data/raw]
 settings: configs/metrics/demonstration.yaml
 reference: {type: displayed_target}

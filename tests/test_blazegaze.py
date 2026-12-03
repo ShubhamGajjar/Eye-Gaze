@@ -13,18 +13,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.collect.assets import blazegaze_model_path
-from pogbench.collect.simulate import simulate_session
-from pogbench.config import get_paths
-from pogbench.data.derived import Derived
-from pogbench.data.sessions import load_session
-from pogbench.models.adapters.blazegaze import BlazeGaze
-from pogbench.models.base import SessionInputs
-from pogbench.models.blazegaze import geometry as g
-from pogbench.models.blazegaze.features import FEATURES_FILE, weights_sha256
-from pogbench.models.blazegaze.head import GazeHead, apply_affine, fit_affine
-from pogbench.models.blazegaze.weights import load_tfjs
-from pogbench.preprocess.labels import frame_labels
+from eyegaze.collect.assets import blazegaze_model_path
+from eyegaze.collect.simulate import simulate_session
+from eyegaze.config import get_paths
+from eyegaze.data.derived import Derived
+from eyegaze.data.sessions import load_session
+from eyegaze.models.adapters.blazegaze import BlazeGaze
+from eyegaze.models.base import SessionInputs
+from eyegaze.models.blazegaze import geometry as g
+from eyegaze.models.blazegaze.features import FEATURES_FILE, weights_sha256
+from eyegaze.models.blazegaze.head import GazeHead, apply_affine, fit_affine
+from eyegaze.models.blazegaze.weights import load_tfjs
+from eyegaze.preprocess.labels import frame_labels
 
 REAL_WEIGHTS = blazegaze_model_path(get_paths().cache, download=False)
 
@@ -168,7 +168,7 @@ def test_adapter_explains_what_is_missing(tmp_path):
     derived = tmp_path / "derived" / s.session_id
     derived.mkdir(parents=True)
     inp = SessionInputs(session=s, derived=Derived(root=derived, labels=lab))
-    assert "pogbench blazegaze" in BlazeGaze(model_json=str(model_json)).predict_session(inp).unavailable
+    assert "eyegaze blazegaze" in BlazeGaze(model_json=str(model_json)).predict_session(inp).unavailable
     _write_features(derived, lab, "0" * 64, lambda x, y: (x, y))
     assert "different weights" in BlazeGaze(model_json=str(model_json)).predict_session(inp).unavailable
     assert "annotate" in BlazeGaze(model_json=str(model_json)).predict_session(SessionInputs(session=s)).unavailable
@@ -176,10 +176,10 @@ def test_adapter_explains_what_is_missing(tmp_path):
 
 # -- the published network ---------------------------------------------------------------------
 
-@pytest.mark.skipif(not REAL_WEIGHTS.is_file(), reason="run `pogbench fetch-assets`")
+@pytest.mark.skipif(not REAL_WEIGHTS.is_file(), reason="run `eyegaze fetch-assets`")
 def test_encoder_matches_tensorflowjs_on_the_published_weights():
     torch = pytest.importorskip("torch")
-    from pogbench.models.blazegaze.net import Encoder
+    from eyegaze.models.blazegaze.net import Encoder
 
     model = load_tfjs(REAL_WEIGHTS)
     h, w, c = np.meshgrid(np.arange(128), np.arange(512), np.arange(3), indexing="ij")

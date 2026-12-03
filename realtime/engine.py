@@ -29,7 +29,7 @@ from webeyetrack.constants import (
 
 from gazert import MODEL_NAME, GazeCsvWriter, GazeSample, GazeTracker, Screen, Smoother
 
-# Same layout and timing as pogbench's adult protocol: the 9-point calibration grid, then the
+# Same layout and timing as eyegaze's adult protocol: the 9-point calibration grid, then the
 # separate 5-point validation block, here used to measure accuracy and pick the method.
 GRID = np.array([(x, y) for y in (0.06, 0.5, 0.94) for x in (0.06, 0.5, 0.94)])
 CHECK = np.array([(0.5, 0.5), (0.2, 0.2), (0.8, 0.2), (0.2, 0.8), (0.8, 0.8)])
@@ -115,7 +115,7 @@ class Camera:
 
 
 class FolderCamera(Camera):
-    """Plays a folder of .jpg frames (e.g. a pogbench session) at 30 fps, looping, so the UI
+    """Plays a folder of .jpg frames (e.g. a eyegaze session) at 30 fps, looping, so the UI
     can be tried without a webcam. Read-only."""
 
     def __init__(self, folder: Path, fps: float = 30):

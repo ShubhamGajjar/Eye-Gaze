@@ -1,8 +1,8 @@
 # Data contract: the session folder
 
 Every recording — from our recorder, the simulator, or a converted public dataset — is one
-folder with exactly this layout. `pogbench validate <folder>` checks all of it. The pydantic
-models in `src/pogbench/contracts/` are the source of truth; this page explains them.
+folder with exactly this layout. `eyegaze validate <folder>` checks all of it. The pydantic
+models in `src/eyegaze/contracts/` are the source of truth; this page explains them.
 Schema version: **1.1** (`meta.json: schema_version`).
 
 ```
@@ -15,7 +15,7 @@ data/raw/<session_id>/
   events.csv       onsets, cues, operator keys, pauses, ...
   live_qc.csv      browser face tracking during recording (~10 Hz), optional
   aois.json        object layouts of the AOI trials (none in the built-in protocols)
-  validation.json  written by `pogbench validate`
+  validation.json  written by `eyegaze validate`
 ```
 
 `session_id` = `<participant>_<YYYYMMDD-HHMMSS>_<4 hex>`. Session folders never go in git.
@@ -34,7 +34,7 @@ data/raw/<session_id>/
 - **Camera coordinates** (OpenCV): x to the camera's right, y down, z out of the lens toward
   the participant. A laptop's screen lies in the plane z = 0. `meta.camera.offset_mm` is the
   lens position in screen-mm coordinates, so a screen point (x, y) mm is at
-  `(-(x - cx), y - cy, 0)` in camera mm (`pogbench.geometry.screen`).
+  `(-(x - cx), y - cy, 0)` in camera mm (`eyegaze.geometry.screen`).
 - **Gaze angles** follow MPIIGaze: `vector = (-cos p sin y, -sin p, -cos p cos y)`;
   pitch > 0 looks up, yaw > 0 looks toward the participant's right.
 - **Left / right** always mean the participant's own left / right (e.g. `eye_r` is their
@@ -76,7 +76,7 @@ position is captured or re-checked after a card; it is never a gaze label. `info
 
 `t_ms, event, block, trial, x_norm, y_norm, x_px, y_px, aoi, condition, data`
 
-`data` is a JSON object. Event types (`pogbench.contracts.tables.EVENT_TYPES`):
+`data` is a JSON object. Event types (`eyegaze.contracts.tables.EVENT_TYPES`):
 `session_start/end/abort`, `block_start/end`, `instructions_on/off` (`data.auto_ms` when the
 card continued by itself), `trial_start/end`
 (`data.aborted` when a pause interrupted it; `data.retry_of` for repeated trials),
@@ -99,11 +99,11 @@ Warnings: unfinished or aborted session, not full screen, screen size not measur
 effects not confirmed, fps < 80 % of nominal, > 5 % drops, gaps > 500 ms, no sync flash,
 schedule hash mismatch, face OK in < 70 % of live checks.
 
-## Derived outputs (`pogbench annotate`)
+## Derived outputs (`eyegaze annotate`)
 
 `data/derived/<session_id>/labels.parquet` adds per-frame face features and gaze labels; see
-the module docstring of `pogbench.preprocess.annotate` and the column list in the Kaggle
-datacard (`src/pogbench/export/kaggle.py`).
+the module docstring of `eyegaze.preprocess.annotate` and the column list in the Kaggle
+datacard (`src/eyegaze/export/kaggle.py`).
 
 ## Changing the contract
 

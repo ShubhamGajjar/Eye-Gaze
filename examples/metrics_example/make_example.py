@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pogbench.worked_example import build_example
+from eyegaze.worked_example import build_example
 
 if __name__ == "__main__":
     print(build_example(Path(__file__).resolve().parent))

@@ -1,14 +1,14 @@
 # Recording guide (operator checklist)
 
-How to record one session with the `pogbench` recorder. First time on a laptop: run the
+How to record one session with the `eyegaze` recorder. First time on a laptop: run the
 `quick_check` protocol and confirm the session is valid before recording anyone.
 
 ## One-time setup per laptop
 
 ```bash
 uv sync                      # Python 3.12 env with everything the recorder needs
-uv run pogbench doctor       # OS, hardware, Chrome, disk space, cached assets
-uv run pogbench fetch-assets # MediaPipe face tracker for offline use (~44 MB)
+uv run eyegaze doctor        # OS, hardware, Chrome, disk space, cached assets
+uv run eyegaze fetch-assets # MediaPipe face tracker for offline use (~44 MB)
 ```
 
 Use **Google Chrome** (or Edge). Safari and Firefox mostly work but are not tested.
@@ -34,7 +34,7 @@ Use **Google Chrome** (or Edge). Safari and Firefox mostly work but are not test
 ## Running it
 
 ```bash
-uv run pogbench collect      # opens the home page at http://localhost:8765
+uv run eyegaze               # opens the home page at http://localhost:8765
 ```
 
 The home page lists every recording with its checks and has three entry points: **Record**
@@ -69,18 +69,25 @@ recording scored with every estimate, also under "Afterwards").
 Afterwards:
 
 ```bash
-uv run pogbench validate data/raw            # all sessions
-uv run pogbench annotate data/raw            # landmarks, labels, crops → data/derived/
+uv run eyegaze validate data/raw             # all sessions
+uv run eyegaze annotate data/raw             # landmarks, labels, crops → data/derived/
 ```
 
 Then check the recording by eye: **View** on the home page (or *Open in viewer* on the
-recorder's Done screen). Teammates who only browse data can run `uv run pogbench view
+recorder's Done screen). Teammates who only browse data can run `uv run eyegaze view
 [FOLDERS]` instead, a read-only copy of the viewer that cannot record.
+
+A recording that is not annotated yet shows **Annotate this recording** at the top of the
+viewer. It runs `eyegaze annotate` and then the BlazeGaze step (`eyegaze blazegaze`) on the
+app's server, with a live progress bar per step, and reloads the recording when done (a 30 s
+recording takes about 20 s on the M5 Pro). One recording at a time, and never while a recording
+is in progress. An annotated recording without the BlazeGaze estimate gets an **Add the BlazeGaze
+estimate** button instead. The read-only `eyegaze view` has no buttons and shows the commands.
 
 The viewer plays the frames at their real timestamps (`Space`, `←`/`→` one frame,
 `[`/`]` jump between target onsets). Next to the camera frame it draws the target on a map of
 the screen, and — once annotated — the eye landmarks, the expected gaze arrow, and an
-**estimated gaze dot**: BlazeGaze with an offset calibration once `uv run pogbench blazegaze
+**estimated gaze dot**: BlazeGaze with an offset calibration once `uv run eyegaze blazegaze
 data/raw` has run, otherwise the `landmark_ridge` baseline; the **Estimate** menu switches
 between them (and BlazeGaze without calibration). Every option is calibrated, if at all, on this
 person's calibration dots only. If the orange estimate follows the white target, frames,
@@ -91,7 +98,7 @@ valid labels, face detection, blinks and events, and every event in the list is 
 degrees, its direction (dot's third of the screen → estimate's third) and its tile (the screen
 view is cut into a 3 × 3 grid by dashed lines; dot's tile → estimate's tile, shaded white and
 orange on the screen view), and the "Estimate error" plot shows the error over time. **Session metrics** below the timeline give the same
-numbers `pogbench evaluate` reports for the chosen estimate on this session (same code and
+numbers `eyegaze evaluate` reports for the chosen estimate on this session (same code and
 demonstration settings): median and mean error, bias, precision (jitter), data loss, per-block
 error, left/centre/right agreement with Cohen's κ, the same on the 3 × 3 tiles (with the share
 correct per tile; viewer only for now), dot-onset lag, and the looking-time
@@ -123,7 +130,7 @@ of one person both count.
 |---|---|
 | "Camera access was blocked" | macOS: System Settings → Privacy & Security → Camera → allow Chrome, reload |
 | "Camera is busy" | Quit Zoom/Teams/FaceTime/Photo Booth |
-| Face tracker does not load | Needs internet once, or run `pogbench fetch-assets` |
+| Face tracker does not load | Needs internet once, or run `eyegaze fetch-assets` |
 | Effective fps far below 30 | More light (webcams slow their shutter in dim rooms), plug in, close heavy apps |
 | Distance reads wrong | Calibrate at 50 cm on the face-check page, or do the checkerboard |
-| Browser crashed mid-session | `uv run pogbench recover data/raw/<session>` keeps everything up to the crash |
+| Browser crashed mid-session | `uv run eyegaze recover data/raw/<session>` keeps everything up to the crash |

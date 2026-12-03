@@ -3,8 +3,8 @@ import json
 import pandas as pd
 import pytest
 
-from pogbench.collect.simulate import simulate_session
-from pogbench.export.kaggle import export_kaggle
+from eyegaze.collect.simulate import simulate_session
+from eyegaze.export.kaggle import export_kaggle
 
 
 @pytest.fixture(scope="module")

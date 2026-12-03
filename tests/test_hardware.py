@@ -1,6 +1,6 @@
 import pytest
 
-from pogbench.hardware import platform_info, select_device
+from eyegaze.hardware import platform_info, select_device
 
 
 def test_select_device_auto_returns_known_device():
@@ -8,7 +8,7 @@ def test_select_device_auto_returns_known_device():
 
 
 def test_select_device_env_override(monkeypatch):
-    monkeypatch.setenv("POGBENCH_DEVICE", "cpu")
+    monkeypatch.setenv("EYEGAZE_DEVICE", "cpu")
     assert select_device() == "cpu"
 
 

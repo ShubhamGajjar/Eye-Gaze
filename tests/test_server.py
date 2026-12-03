@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
-from pogbench.collect.server import create_app, parse_frame_message
+from eyegaze.collect.server import create_app, parse_frame_message
 
 
 def _body(protocol="quick_check", **over):

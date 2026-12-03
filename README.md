@@ -1,7 +1,7 @@
 # Eye-Gaze
 
 CS5330 class project: do the standard computer-vision gaze metrics agree with the gaze
-measures psychologists use? Python package: `pogbench` (see [docs/PLAN.md](docs/PLAN.md)).
+measures psychologists use? Python package: `eyegaze` (see [docs/PLAN.md](docs/PLAN.md)).
 
 Team Members:
 1. Shubham Gajjar
@@ -14,9 +14,9 @@ Needs [uv](https://docs.astral.sh/uv/) and Google Chrome.
 
 ```bash
 uv sync                          # creates .venv with Python 3.12 and all dependencies
-uv run pogbench doctor           # checks OS, hardware, browser, disk, assets
-uv run pogbench fetch-assets     # face tracker for offline use (once)
-uv run pogbench collect          # opens the app at http://localhost:8765: Record, View or Results
+uv run eyegaze doctor            # checks OS, hardware, browser, disk, assets
+uv run eyegaze fetch-assets      # face tracker for offline use (once)
+uv run eyegaze                   # opens the app at http://localhost:8765: Record, View or Results
 ```
 
 Everything runs from that one home page: **Record** a session, **View** any recording frame by
@@ -29,28 +29,28 @@ go). Read [the recording guide](docs/dataset/collection_guide.md) before recordi
 
 ```bash
 # 1 data collection: prepare what was recorded
-uv run pogbench annotate data/raw                 # landmarks, head pose, gaze labels, crops
-uv run pogbench blazegaze data/raw                # BlazeGaze eye features (needs: uv sync --extra train)
+uv run eyegaze annotate data/raw                  # landmarks, head pose, gaze labels, crops (or Annotate in the viewer)
+uv run eyegaze blazegaze data/raw                 # BlazeGaze eye features (needs: uv sync --extra train)
 # 2 checks and audits
-uv run pogbench validate data/raw                 # contract checks for every session
+uv run eyegaze validate data/raw                  # contract checks for every session
 # 3 training (optional population baseline; per-person calibrations are fitted inside evaluate)
-uv run pogbench train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
+uv run eyegaze train configs/experiments/recorded_sessions.yaml --participants P001,PFVLJJ
 # 4 testing and evaluation
-uv run pogbench evaluate configs/experiments/recorded_sessions.yaml   # metrics report → runs/
+uv run eyegaze evaluate configs/experiments/recorded_sessions.yaml    # metrics report → runs/
 # 5 tuning: choose settings on dev participants, then score the winner once on the locked test
-uv run pogbench tune configs/experiments/tune_blazegaze.yaml          # → runs/<name>-tuning/best.yaml
+uv run eyegaze tune configs/experiments/tune_blazegaze.yaml           # → runs/<name>-tuning/best.yaml
 ```
 
-Sharing the dataset (stage 1): `uv run pogbench export kaggle data/raw --out data/exports/v1
+Sharing the dataset (stage 1): `uv run eyegaze export kaggle data/raw --out data/exports/v1
 --owner <kaggle-user> --slug webcam-gaze-cs5330` (consent-filtered, private by default, never
-uploads). `uv run pogbench --help` lists every command grouped by stage.
+uploads). `uv run eyegaze --help` lists every command grouped by stage.
 
 ## Layout
 
 The package folders follow the pipeline order.
 
 ```
-src/pogbench/
+src/eyegaze/
   1 data collection
     collect/      recorder: web UI (static/), server, protocols, writer, simulator      [A]
     preprocess/   labels from the stimulus log, MediaPipe face annotation, crops         [A]

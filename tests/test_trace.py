@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pogbench.contracts.trace import (
+from eyegaze.contracts.trace import (
     TraceInfo,
     read_trace,
     reference_type_of,

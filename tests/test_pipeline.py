@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pogbench.config import Paths, find_repo_root
-from pogbench.evaluation.runner import Experiment, load_experiment, run_experiment
-from pogbench.evaluation.worked_example import build_example, check_run
+from eyegaze.config import Paths, find_repo_root
+from eyegaze.evaluation.runner import Experiment, load_experiment, run_experiment
+from eyegaze.evaluation.worked_example import build_example, check_run
 
 REPO = find_repo_root(Path(__file__).resolve().parent)
 EXAMPLE = REPO / "examples" / "metrics_example"

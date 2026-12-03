@@ -2,13 +2,13 @@
 name = "gaze-realtime"
 version = "0.1.0"
 description = "Live point-of-gaze tracker: BlazeGaze (WebEyeTrack) on a laptop CPU, in the browser"
-# Its own environment, separate from pogbench: the BlazeGaze .keras weights were saved with
+# Its own environment, separate from eyegaze: the BlazeGaze .keras weights were saved with
 # Keras 3.10, so this needs TensorFlow >= 2.20 (Keras 3), not the TF 2.11 / Keras 2 that the
 # WebEyeTrack README mentions.
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "tensorflow==2.21.0",
-    "mediapipe==1.2.2",  # same version as pogbench, so landmarks match the dataset annotation
+    "mediapipe==1.2.2",  # same version as eyegaze, so landmarks match the dataset annotation
     "webeyetrack",
     "screeninfo",        # screen size in cm
 ]
