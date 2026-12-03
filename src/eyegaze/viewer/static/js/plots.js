@@ -175,11 +175,15 @@ export class SeekBar {
   }
 }
 
-export function legendHtml() {
-  const phases = Object.entries(PHASE_COLORS).filter(([k]) => k !== 'none');
-  const p = phases.map(([k, c]) => `<span><i style="background:${c}"></i>${k.replace('_', ' ')}</span>`).join('');
-  return `${p}<span><i style="background:#3fb950"></i>valid label</span><span><i style="background:#4c8dff"></i>face found</span>`
-    + '<span><i style="background:#f85149"></i>blink / pause</span>';
+const PHASE_NAMES = { fixation: 'dot', saccade_center: 'jump to centre', saccade_target: 'jump to dot', head_motion: 'head turn',
+  look_away: 'look away', aoi: 'pictures', head_check: 'head check' };
+
+/** Legend for the seek bar; `present` limits it to the phases this recording has. */
+export function legendHtml(present = null) {
+  const phases = Object.entries(PHASE_COLORS).filter(([k]) => k !== 'none' && (!present || present.has(k)));
+  const p = phases.map(([k, c]) => `<span><i style="background:${c}"></i>${PHASE_NAMES[k] || k.replaceAll('_', ' ')}</span>`).join('');
+  return `${p}<span><i style="background:#3fb950"></i>eyes settled</span><span><i style="background:#4c8dff"></i>face found</span>`
+    + '<span><i style="background:#f85149"></i>blink or pause</span>';
 }
 
 /**

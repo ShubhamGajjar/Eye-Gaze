@@ -130,7 +130,7 @@ function renderKpis(m, pairs) {
   $('#kpis').replaceChildren(
     kpi(ea.short, 'a', fmt(m, median(both.map((p) => p.a))), per),
     kpi(eb.short, 'b', fmt(m, median(both.map((p) => p.b))), per),
-    kpi(`${ea.short} is better`, '', `${wins} of ${both.length}`, `recordings · ${m.better} is better${ties ? ` · ${ties} tied` : ''}`),
+    kpi(`${ea.short} wins`, '', `${wins} of ${both.length}`, `recordings (${m.better} is better)${ties ? `, ${ties} tied` : ''}`),
   );
 }
 
@@ -141,7 +141,7 @@ function renderChart(m, pairs) {
   const ea = estById(S.a);
   const eb = estById(S.b);
   $('#chart-title').textContent = `${m.label}, per recording`;
-  $('#chart-sub').textContent = ` · ${m.better} is better · newest first`;
+  $('#chart-sub').textContent = `${m.better[0].toUpperCase()}${m.better.slice(1)} is better. Newest recording at the top; click one to open it.`;
   $('#legend').replaceChildren(
     el('span', {}, el('i', { class: 'key a', 'aria-hidden': 'true' }), ea.short),
     el('span', {}, el('i', { class: 'key b', 'aria-hidden': 'true' }), eb.short));
@@ -244,9 +244,9 @@ function renderSummary() {
   const common = rows.filter((r) => ests.every((e) => r.results[e.id]?.available));
   const use = common.length ? common : rows;
   $('#summary-sub').textContent = common.length
-    ? `median over the ${common.length} recording${common.length > 1 ? 's' : ''} where every estimate could run`
-      + (rows.length > common.length ? ` (${rows.length - common.length} more had only some)` : '')
-    : 'no recording has every estimate yet: each median uses the recordings that estimate could run on'
+    ? `Median of the ${common.length} recording${common.length > 1 ? 's' : ''} that have every estimate`
+      + (rows.length > common.length ? ` (${rows.length - common.length} more have only some)` : '')
+    : 'No recording has every estimate yet, so each median uses the recordings that estimate has'
       + ` (${ests.map((e) => `${e.short} ${rows.filter((r) => r.results[e.id]?.available).length}`).join(', ')})`;
   const med = (est, mid) => median(use.map((r) => value(r, est, mid)));
   const best = Object.fromEntries(S.data.metrics.map((m) => {
@@ -276,11 +276,11 @@ function renderSummary() {
 
 function renderPerSession(m) {
   const ests = S.data.estimators;
-  $('#per-title').textContent = `Per recording: ${m.label.toLowerCase()}`;
-  $('#per-sub').textContent = `${m.better} is better · bold = best of the row · hover a dash for why`;
+  $('#per-title').textContent = `${m.label}, every recording`;
+  $('#per-sub').textContent = `${m.better[0].toUpperCase()}${m.better.slice(1)} is better. Bold is the best in each row.`;
   const head = el('tr', {}, el('th', { scope: 'col', text: 'Recording' }), el('th', { scope: 'col', text: 'Recorded' }),
     el('th', { scope: 'col', text: 'Protocol' }), ...ests.map((e) => el('th', { scope: 'col', class: 'num', title: e.label, text: e.short })),
-    el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Open' })));
+    el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Next step' })));
   const body = S.data.sessions.map((r) => {
     const cells = [
       el('th', { scope: 'row' }, el('a', { href: viewerUrl(r.session_id, S.a), title: r.session_id, text: r.participant })),
@@ -288,7 +288,8 @@ function renderPerSession(m) {
       el('td', { text: r.protocol }),
     ];
     if (!r.results) {
-      cells.push(el('td', { class: 'muted', colspan: String(ests.length), text: r.reason }));
+      cells.push(el('td', { class: 'muted', colspan: String(ests.length), title: r.reason,
+        text: r.reason.includes('annotate') ? 'Not annotated yet' : r.reason }));
     } else {
       const vals = ests.map((e) => value(r, e.id, m.id));
       const present = vals.filter((v) => v != null);
@@ -300,25 +301,27 @@ function renderPerSession(m) {
         else cells.push(el('td', { class: 'num', text: fmt(m, v) }));
       });
     }
-    cells.push(el('td', {}, el('a', { class: 'button small-btn', href: viewerUrl(r.session_id, S.a), text: 'View' })));
+    cells.push(el('td', {}, !r.results && r.reason.includes('annotate') && r.status !== 'recording'
+      ? el('a', { class: 'button primary small-btn', href: `/viewer/?session=${encodeURIComponent(r.session_id)}&annotate=1`, text: 'Annotate' })
+      : el('a', { class: 'button small-btn', href: viewerUrl(r.session_id, S.a), text: 'Open' })));
     return el('tr', {}, ...cells);
   });
   $('#per-session').replaceChildren(el('thead', {}, head), el('tbody', {}, ...body));
 }
 
 function renderTodo() {
-  const raw = S.info?.data_dir ? `${S.info.data_dir}/raw` : 'data/raw';
   const notAnnotated = S.data.sessions.filter((r) => !r.results && r.status !== 'recording');
   const noFeatures = scored().filter((r) => Object.values(r.results).some((x) => !x.available && x.reason.includes('eyegaze blazegaze')));
+  const links = (rows, extra = '') => rows.flatMap((r, k) => [k ? ', ' : '',
+    el('a', { href: `/viewer/?session=${encodeURIComponent(r.session_id)}${extra}`, text: r.participant })]);
   const notes = [];
-  const names = (rows) => rows.map((r) => r.participant).join(', ');
   if (notAnnotated.length) {
-    notes.push(el('div', { class: 'note' }, `Not scored yet (not annotated): ${names(notAnnotated)}. Run `,
-      el('code', { text: `uv run eyegaze annotate "${raw}"` })));
+    notes.push(el('div', { class: 'note' }, `Left out because ${notAnnotated.length === 1 ? 'it isn\'t' : 'they aren\'t'} annotated yet: `,
+      ...links(notAnnotated, '&annotate=1'), '. Click a name to annotate it.'));
   }
   if (noFeatures.length) {
-    notes.push(el('div', { class: 'note' }, `No BlazeGaze estimate yet: ${names(noFeatures)}. Run `,
-      el('code', { text: `uv run eyegaze blazegaze "${raw}"` }), ' (needs ', el('code', { text: 'uv sync --extra train' }), ').'));
+    notes.push(el('div', { class: 'note' }, 'No BlazeGaze estimate yet: ', ...links(noFeatures),
+      '. Open the recording and press "Add the BlazeGaze estimate".'));
   }
   $('#todo').replaceChildren(...notes);
 }
@@ -332,7 +335,7 @@ function render() {
   const pairs = scored().map((row) => ({ row, a: value(row, S.a, m.id), b: value(row, S.b, m.id) }));
   if (!scored().length) {
     $('#kpis').replaceChildren();
-    $('#chart').replaceChildren(el('p', { class: 'muted', text: 'No annotated recordings yet: nothing to compare.' }));
+    $('#chart').replaceChildren(el('p', { class: 'muted', text: 'Nothing to compare yet. Annotate a recording first (Recordings page, Annotate).' }));
   } else {
     renderKpis(m, pairs);
     renderChart(m, pairs);
@@ -359,7 +362,7 @@ async function load() {
     fillControls();
     render();
   } catch (err) {
-    $('#results-error').textContent = `Could not load the results: ${err.message}`;
+    $('#results-error').textContent = `Couldn't load the results (${err.message}).`;
     $('#chart').replaceChildren();
   }
 }

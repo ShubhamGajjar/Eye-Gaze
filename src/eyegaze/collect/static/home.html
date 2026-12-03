@@ -4,85 +4,112 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Eye-Gaze</title>
+  <link rel="preload" href="/static/fonts/next-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Eye-Gaze <span class="muted">dataset</span> <span id="version" class="muted"></span></div>
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 30 21" aria-hidden="true"><rect width="30" height="21" rx="4" fill="#2d3137"/><g fill="#6b7380"><circle cx="7.5" cy="5.5" r="1.3"/><circle cx="15" cy="5.5" r="1.3"/><circle cx="7.5" cy="10.5" r="1.3"/><circle cx="15" cy="10.5" r="1.3"/><circle cx="22.5" cy="10.5" r="1.3"/><circle cx="7.5" cy="15.5" r="1.3"/><circle cx="15" cy="15.5" r="1.3"/><circle cx="22.5" cy="15.5" r="1.3"/></g><circle cx="22.5" cy="5.5" r="2.4" fill="#fff"/></svg><span>Eye-Gaze</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/" aria-current="page">Home</a>
       <a href="/record">Record</a>
-      <a href="/viewer/">View</a>
+      <a href="/viewer/">Viewer</a>
       <a href="/results">Results</a>
     </nav>
   </header>
 
-  <main class="home">
+  <main>
     <p id="home-error" class="error" role="alert"></p>
     <div id="live-banner" class="banner hidden" role="status"></div>
 
-    <div class="home-actions">
-      <section class="action-card" aria-labelledby="record-title">
-        <h2 id="record-title">Record a session</h2>
-        <p class="muted">Participant, screen size, camera and face check, then still dots appear
-          around the screen while the webcam records.</p>
-        <ul id="protocol-list" class="proto-list" aria-label="Protocols"></ul>
-        <div class="actions">
-          <a class="button primary" href="/record">Start recording</a>
-        </div>
-        <p class="small muted">New laptop or changed something? Run <strong>quick_check</strong> first.</p>
-      </section>
-
-      <section class="action-card" aria-labelledby="view-title">
-        <h2 id="view-title">View recordings</h2>
-        <p class="muted">Play any session frame by frame with the target, eye landmarks, the
-          estimated gaze dot and every per-frame metric.</p>
-        <p id="view-count" class="big-stat">—</p>
-        <div id="latest" class="latest hidden"></div>
-        <div class="actions">
-          <a class="button primary" href="/viewer/">Open viewer</a>
-        </div>
-      </section>
-
-      <section class="action-card" aria-labelledby="results-title">
-        <h2 id="results-title">Results</h2>
-        <p class="muted">How closely each gaze estimate follows the dots, recording by recording:
-          BlazeGaze side by side with the baseline, on error, tiles, direction and timing.</p>
-        <p id="results-count" class="big-stat">—</p>
-        <div class="actions">
-          <a class="button primary" href="/results">Open results</a>
-        </div>
-      </section>
+    <div class="page-head">
+      <div>
+        <h1>Eye-Gaze</h1>
+        <p>Record people looking at dots, check each recording frame by frame, then see how closely each gaze estimate follows the dots.</p>
+      </div>
     </div>
 
-    <section class="view recordings" aria-labelledby="rec-title">
+    <ol class="flow" aria-label="Sections">
+      <li class="flow-step">
+        <svg class="flow-art" viewBox="0 0 240 112" aria-hidden="true">
+          <rect width="240" height="112" rx="10" fill="#2d3137"/>
+          <circle cx="120" cy="7" r="2.5" fill="#9aa3af"/>
+          <rect x="40" y="14" width="160" height="88" rx="4" fill="#404040"/>
+          <g fill="#6b7380"><circle cx="72" cy="34" r="3"/><circle cx="120" cy="34" r="3"/><circle cx="72" cy="58" r="3"/><circle cx="120" cy="58" r="3"/><circle cx="168" cy="58" r="3"/><circle cx="72" cy="82" r="3"/><circle cx="120" cy="82" r="3"/><circle cx="168" cy="82" r="3"/></g>
+          <circle cx="168" cy="34" r="11" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="2"/>
+          <circle cx="168" cy="34" r="6" fill="#fff"/>
+        </svg>
+        <h2><a href="/record">Record</a></h2>
+        <p>Seat a participant, check the camera and their face, then record about a minute of dots.</p>
+        <p class="flow-stat" id="stat-record">&nbsp;</p>
+        <div class="actions">
+          <a class="button primary" href="/record">Record a session</a>
+          <a class="button" href="/record?protocol=quick_check">Quick check (30 s)</a>
+        </div>
+      </li>
+      <li class="flow-step">
+        <svg class="flow-art" viewBox="0 0 240 112" aria-hidden="true">
+          <rect width="240" height="112" rx="10" fill="#2d3137"/>
+          <rect x="20" y="12" width="200" height="66" rx="4" fill="#3a3f46"/>
+          <g fill="none" stroke="#58a6ff" stroke-width="2"><ellipse cx="96" cy="45" rx="17" ry="9"/><ellipse cx="144" cy="45" rx="17" ry="9"/></g>
+          <g fill="none" stroke="#ffd33d" stroke-width="2"><circle cx="99" cy="45" r="5"/><circle cx="147" cy="45" r="5"/></g>
+          <rect x="20" y="88" width="64" height="9" rx="2" fill="#4c8dff"/><rect x="86" y="88" width="20" height="9" rx="2" fill="#f78166"/>
+          <rect x="108" y="88" width="56" height="9" rx="2" fill="#4c8dff"/><rect x="166" y="88" width="20" height="9" rx="2" fill="#f78166"/>
+          <rect x="188" y="88" width="32" height="9" rx="2" fill="#4c8dff"/>
+          <rect x="124" y="84" width="2.5" height="17" fill="#fff"/>
+        </svg>
+        <h2><a href="/viewer/">Viewer</a></h2>
+        <p>Play a recording frame by frame with the face, the dot and the estimate. Annotate new recordings here.</p>
+        <p class="flow-stat" id="stat-viewer">&nbsp;</p>
+        <div class="actions" id="viewer-actions">
+          <a class="button primary" href="/viewer/">Open the viewer</a>
+        </div>
+      </li>
+      <li class="flow-step">
+        <svg class="flow-art" viewBox="0 0 240 112" aria-hidden="true">
+          <rect width="240" height="112" rx="10" fill="#2d3137"/>
+          <g stroke="#3a3f46" stroke-width="1"><line x1="40" y1="18" x2="40" y2="96"/><line x1="100" y1="18" x2="100" y2="96"/><line x1="160" y1="18" x2="160" y2="96"/><line x1="220" y1="18" x2="220" y2="96"/></g>
+          <g stroke="#6b7380" stroke-width="2.5" stroke-linecap="round"><line x1="66" y1="34" x2="146" y2="34"/><line x1="58" y1="58" x2="196" y2="58"/><line x1="78" y1="82" x2="118" y2="82"/></g>
+          <g fill="#257de0"><circle cx="66" cy="34" r="6"/><circle cx="58" cy="58" r="6"/><circle cx="78" cy="82" r="6"/></g>
+          <g fill="#f47230"><circle cx="146" cy="34" r="6"/><circle cx="196" cy="58" r="6"/><circle cx="118" cy="82" r="6"/></g>
+        </svg>
+        <h2><a href="/results">Results</a></h2>
+        <p>Every annotated recording scored with every gaze estimate, side by side.</p>
+        <p class="flow-stat" id="stat-results">&nbsp;</p>
+        <div class="actions">
+          <a class="button primary" href="/results">See the results</a>
+        </div>
+      </li>
+    </ol>
+
+    <section class="view" aria-labelledby="rec-title">
       <div class="section-head">
         <h2 id="rec-title">Recordings</h2>
-        <span id="data-dir" class="small muted"></span>
+        <span id="summary" class="small muted" aria-live="polite"></span>
       </div>
-      <div id="annotate-hint" class="note hidden"></div>
-      <div class="table-wrap">
-        <table class="sessions">
+      <div id="table" class="table-wrap">
+        <table class="sessions home-table">
           <thead>
             <tr>
               <th scope="col">Participant</th>
               <th scope="col">Recorded</th>
-              <th scope="col">Protocol</th>
               <th scope="col" class="num">Length</th>
-              <th scope="col" class="num">Frames</th>
-              <th scope="col">Status</th>
               <th scope="col">Checks</th>
-              <th scope="col">Annotated</th>
-              <th scope="col"><span class="sr-only">Open</span></th>
+              <th scope="col"><span class="sr-only">Next step</span></th>
             </tr>
           </thead>
           <tbody id="session-rows"></tbody>
         </table>
       </div>
-      <p id="empty" class="empty hidden">No recordings yet. Start with <a href="/record?protocol=quick_check">quick_check</a> — about 30 seconds.</p>
+      <div id="empty" class="empty-state hidden">
+        <h2>No recordings yet</h2>
+        <p>Start with a 30-second quick check. It tests this laptop's camera and screen and gives you a first recording to look at.</p>
+        <div class="actions"><a class="button primary big" href="/record?protocol=quick_check">Start a quick check</a></div>
+      </div>
     </section>
 
-    <p id="status" class="small muted status-line"></p>
+    <p id="assets-note" class="note hidden" style="margin-top: 1rem"></p>
+    <p id="data-dir" class="home-foot"></p>
   </main>
 
   <script type="module" src="/static/js/home.js"></script>

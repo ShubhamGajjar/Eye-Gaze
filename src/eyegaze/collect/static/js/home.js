@@ -1,15 +1,8 @@
-// Home page: entry points to the recorder (/record), the viewer (/viewer/) and the results
-// comparison (/results), plus the
-// list of recordings in the data folder. Read-only: it never starts the camera.
+// Front page: the three sections (record, viewer, results) with what each holds right now, and
+// every recording with its next step. Read-only: it never starts the camera.
 
 import { api } from './api.js';
-import { $, el } from './util.js';
-
-const STATUS = {
-  complete: ['Complete', 'ok'],
-  aborted: ['Ended early', 'warn'],
-  recording: ['Recording…', 'live'],
-};
+import { $, el, median } from './util.js';
 
 function fmtDuration(s) {
   if (s == null) return '—';
@@ -24,88 +17,107 @@ function fmtDate(iso) {
   return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-function checks(r) {
-  if (r.valid === false) return ['Errors', 'bad'];
-  if (r.valid === true) return r.warnings ? [`Passed · ${r.warnings} warning${r.warnings > 1 ? 's' : ''}`, 'warn'] : ['Passed', 'ok'];
-  return ['Not run', ''];
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Status labels for one recording: how it ended (only if not normally) and its checks. */
+function statusBadges(r) {
+  const out = [];
+  if (r.status === 'recording') out.push(['Recording now', 'live']);
+  else if (r.status === 'aborted') out.push(['Ended early', 'warn']);
+  if (r.valid === false) out.push(['Problems found', 'bad']);
+  else if (r.valid === true) out.push(r.warnings ? [plural(r.warnings, 'warning'), 'warn'] : ['Passed', 'ok']);
+  else if (r.status !== 'recording') out.push(['Not checked', '']);
+  return out.map(([text, tone]) => el('span', { class: `badge ${tone}`, text }));
 }
 
-function badge(text, tone) {
-  return el('span', { class: `badge ${tone}`, text });
+function nextStep(r) {
+  const view = `/viewer/?session=${encodeURIComponent(r.session_id)}`;
+  if (r.status === 'recording') return el('span', { class: 'muted small', text: 'In progress' });
+  if (!r.annotated) {
+    return el('a', { class: 'button primary small-btn', href: `${view}&annotate=1`,
+      title: 'Find the face and eyes in every frame, then estimate where the person looked', text: 'Annotate' });
+  }
+  return el('a', { class: 'button small-btn', href: view, text: 'Open' });
 }
 
-function renderProtocols(protocols) {
-  $('#protocol-list').replaceChildren(...protocols.map((p) => el('li', {},
-    el('a', { href: `/record?protocol=${encodeURIComponent(p.name)}` },
-      el('span', { class: 'proto-name', text: p.name }),
-      el('span', { class: 'muted small', text: `~${p.estimated_minutes} min · ${p.profile}` })),
-  )));
-}
+const viewerUrl = (r, extra = '') => `/viewer/?session=${encodeURIComponent(r.session_id)}${extra}`;
 
-function renderSessions(rows, info) {
+/** What each section holds now, and the most useful next button for the viewer. */
+function renderSections(rows) {
   const n = rows.length;
-  const annotated = rows.filter((r) => r.annotated).length;
-  $('#view-count').textContent = n ? `${n} recording${n > 1 ? 's' : ''} · ${annotated} annotated` : 'No recordings yet';
-  $('#results-count').textContent = annotated ? `${annotated} recording${annotated > 1 ? 's' : ''} to compare` : 'Nothing scored yet';
-  $('#empty').classList.toggle('hidden', n > 0);
-  const latest = $('#latest');
-  latest.classList.toggle('hidden', !n);
-  if (n) {
-    const r = rows[0];
-    latest.replaceChildren(
-      el('span', {}, el('span', { class: 'latest-label', text: 'Latest' }),
-        el('strong', { text: r.participant }), ` · ${r.protocol} · ${fmtDate(r.created_at)}`),
-      el('a', { class: 'button small-btn', href: `/viewer/?session=${encodeURIComponent(r.session_id)}`, text: 'Open latest' }),
-    );
-  }
-  $('#session-rows').replaceChildren(...rows.map((r) => {
-    const href = `/viewer/?session=${encodeURIComponent(r.session_id)}`;
-    const [st, stTone] = STATUS[r.status] || [r.status, ''];
-    const [ck, ckTone] = checks(r);
-    return el('tr', {},
-      el('th', { scope: 'row' }, el('a', { href, text: r.participant, title: r.session_id })),
-      el('td', { text: fmtDate(r.created_at) }),
-      el('td', { text: r.protocol }),
-      el('td', { class: 'num', text: fmtDuration(r.duration_s) }),
-      el('td', { class: 'num', text: r.frames.toLocaleString() }),
-      el('td', {}, badge(st, stTone)),
-      el('td', {}, badge(ck, ckTone)),
-      el('td', { text: r.annotated ? 'Yes' : '—' }),
-      el('td', {}, el('a', { class: 'button small-btn', href, text: 'View' })),
-    );
-  }));
+  const todo = rows.filter((r) => !r.annotated && r.status !== 'recording');
+  $('#stat-record').textContent = n ? `${plural(n, 'recording')}, latest ${fmtDate(rows[0].created_at)}` : 'Nothing recorded yet';
+  $('#stat-viewer').textContent = !n ? 'Nothing to view yet'
+    : todo.length ? `${todo.length} ${todo.length === 1 ? 'recording needs' : 'recordings need'} annotating` : 'Every recording is annotated';
+  const acts = [];
+  if (todo.length) acts.push(el('a', { class: 'button primary', href: viewerUrl(todo[0], '&annotate=1'), text: `Annotate ${todo[0].participant}` }));
+  if (n) acts.push(el('a', { class: `button${todo.length ? '' : ' primary'}`, href: viewerUrl(rows[0]), text: 'Open the latest' }));
+  else acts.push(el('a', { class: 'button primary', href: '/viewer/', text: 'Open the viewer' }));
+  $('#viewer-actions').replaceChildren(...acts);
+}
 
-  const todo = rows.filter((r) => !r.annotated && r.status !== 'recording').length;
-  const hint = $('#annotate-hint');
-  hint.classList.toggle('hidden', !todo);
-  if (todo) {
-    hint.replaceChildren(
-      el('span', { text: `${todo} recording${todo > 1 ? 's are' : ' is'} not annotated yet. Eye landmarks, the gaze arrow and the estimated-gaze dot appear in the viewer after annotating: open the recording and press Annotate, or run ` }),
-      el('code', { text: `uv run eyegaze annotate "${info.data_dir}/raw"` }),
-    );
+/** The headline of the results page: BlazeGaze vs the baseline, median error over shared recordings. */
+async function renderResultsStat() {
+  const box = $('#stat-results');
+  try {
+    const data = await api('/api/view/compare');
+    const [a, b] = ['blazegaze_offset', 'landmark_ridge'].map((id) => data.estimators.find((e) => e.id === id));
+    const val = (r, id) => (r.results?.[id]?.available ? r.results[id].values.error_mm ?? null : null);
+    const both = data.sessions.filter((r) => a && b && val(r, a.id) != null && val(r, b.id) != null);
+    const scored = data.sessions.filter((r) => r.results).length;
+    if (!both.length) {
+      box.textContent = scored ? `${plural(scored, 'recording')} scored` : 'Nothing scored yet';
+      return;
+    }
+    const mm = (id) => `${median(both.map((r) => val(r, id))).toFixed(0)} mm`;
+    box.replaceChildren(`${a.short} ${mm(a.id)}, ${b.short} ${mm(b.id)}`,
+      el('span', { class: 'flow-stat-note', text: ` typical error over ${plural(both.length, 'recording')}` }));
+  } catch {
+    box.textContent = '';
   }
+}
+
+function renderSessions(rows) {
+  const n = rows.length;
+  const todo = rows.filter((r) => !r.annotated && r.status !== 'recording').length;
+  const bad = rows.filter((r) => r.valid === false).length;
+  const parts = [];
+  if (todo) parts.push(`${todo} still ${todo === 1 ? 'needs' : 'need'} annotating`);
+  if (bad) parts.push(`${bad} with problems`);
+  $('#summary').textContent = parts.join(', ');
+  $('#empty').classList.toggle('hidden', n > 0);
+  $('#table').classList.toggle('hidden', !n);
+  $('#session-rows').replaceChildren(...rows.map((r) => el('tr', {},
+    el('th', { scope: 'row' }, el('span', { class: 'who' },
+      el('a', { href: viewerUrl(r), title: r.session_id, text: r.participant }),
+      el('small', { text: r.protocol }))),
+    el('td', { text: fmtDate(r.created_at) }),
+    el('td', { class: 'num', text: fmtDuration(r.duration_s) }),
+    el('td', {}, el('span', { class: 'status' }, ...statusBadges(r))),
+    el('td', {}, nextStep(r)),
+  )));
 }
 
 async function load() {
   try {
-    const [info, protocols, rows] = await Promise.all([
-      api('/api/info'), api('/api/protocols'), api('/api/view/sessions'),
-    ]);
+    const [info, rows] = await Promise.all([api('/api/info'), api('/api/view/sessions')]);
     $('#home-error').textContent = '';
-    $('#version').textContent = `v${info.pogbench_version}`;
-    $('#data-dir').textContent = `Saved in ${info.data_dir}`;
+    $('#data-dir').textContent = `Recordings are saved in ${info.data_dir}`;
     const live = $('#live-banner');
     live.classList.toggle('hidden', !info.open_sessions.length);
     live.textContent = info.open_sessions.length
-      ? `A recording is in progress (${info.open_sessions.join(', ')}). Avoid heavy viewing until it finishes.`
-      : '';
-    $('#status').textContent = info.missing_assets.length
-      ? 'Face tracker: downloads on first use (needs internet once) — or run `uv run eyegaze fetch-assets` to work offline.'
-      : `Face tracker cached for offline use · ${info.server_os}`;
-    renderProtocols(protocols);
-    renderSessions(rows, info);
+      ? 'A recording is in progress in another tab. Opening big recordings now can make it drop frames.' : '';
+    const assets = $('#assets-note');
+    assets.classList.toggle('hidden', !info.missing_assets.length);
+    if (info.missing_assets.length) {
+      assets.replaceChildren('The face tracker downloads the first time you record, so that needs internet once. To work offline from the start, run ',
+        el('code', { text: 'uv run eyegaze fetch-assets' }), '.');
+    }
+    renderSections(rows);
+    renderSessions(rows);
+    renderResultsStat();
   } catch (err) {
-    $('#home-error').textContent = `Cannot reach the eyegaze server: ${err.message}`;
+    $('#home-error').textContent = `Can't reach the Eye-Gaze server (${err.message}). Start it with: uv run eyegaze`;
   }
 }
 

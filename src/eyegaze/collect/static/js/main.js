@@ -79,19 +79,20 @@ async function init() {
   try {
     S.info = await api('/api/info');
     $('#version').textContent = `v${S.info.pogbench_version}`;
-    $('#data-dir').textContent = `Saving to ${S.info.data_dir}`;
+    $('#data-dir').textContent = `Recordings are saved in ${S.info.data_dir}`;
     if (S.info.missing_assets.length) {
-      $('#assets-warn').textContent = 'The face tracker downloads on first use (needs internet once). '
-        + 'Run `eyegaze fetch-assets` beforehand to work fully offline.';
+      $('#assets-warn').textContent = 'The face tracker downloads at the face check, so you need internet once. '
+        + 'To work offline, run `uv run eyegaze fetch-assets` first.';
       $('#assets-warn').classList.remove('hidden');
     }
     S.protocols = await api('/api/protocols');
   } catch (err) {
-    $('#setup-error').textContent = `Cannot reach the recorder server: ${err.message}`;
+    $('#setup-error').textContent = `Can't reach the Eye-Gaze server (${err.message}). Start it with: uv run eyegaze`;
     return;
   }
   const sel = $('#protocol-select');
-  sel.replaceChildren(...S.protocols.map((p) => el('option', { value: p.name, text: `${p.name} — ~${p.estimated_minutes} min (${p.profile})` })));
+  const length = (m) => (m < 1 ? `${Math.round(m * 60)} s` : `${m} min`);
+  sel.replaceChildren(...S.protocols.map((p) => el('option', { value: p.name, text: `${p.name} (about ${length(p.estimated_minutes)}, ${p.profile})` })));
   sel.value = params.get('protocol') || store.get('protocol', 'adult_standard');
   if (!sel.value) sel.selectedIndex = 0;
   sel.addEventListener('change', describeProtocol);
@@ -142,9 +143,10 @@ async function loadRecent() {
   try {
     const rows = await api('/api/sessions?limit=8');
     $('#recent').replaceChildren(...(rows.length ? rows.map((r) => el('li', {},
-      el('span', { text: `${r.participant} · ${r.protocol} · ${r.frames} frames` }),
-      el('span', { class: `badge ${r.valid === true ? 'ok' : r.valid === false ? 'bad' : ''}`, text: r.valid === true ? 'valid' : r.valid === false ? 'check' : r.status }),
-    )) : [el('li', { class: 'muted', text: 'No sessions yet.' })]));
+      el('span', {}, el('strong', { text: r.participant }), el('span', { class: 'muted', text: ` ${r.protocol}` })),
+      el('span', { class: `badge ${r.valid === true ? 'ok' : r.valid === false ? 'bad' : ''}`,
+        text: r.valid === true ? 'Passed' : r.valid === false ? 'Problems' : r.status === 'recording' ? 'Recording' : 'Not checked' }),
+    )) : [el('li', { class: 'muted', text: 'None yet.' })]));
   } catch {
     /* non-essential */
   }
@@ -181,7 +183,7 @@ function checkForm(v) {
   const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/;
   if (!id.test(v.participant.participant_id)) return 'Participant code: letters, digits, _ or - (no spaces, no real names).';
   if (!id.test(v.consent.obtained_by)) return 'Operator code: letters, digits, _ or -.';
-  if (!id.test(v.device_id)) return 'Device code: letters, digits, _ or - (e.g. shubham-mbp-m5).';
+  if (!id.test(v.device_id)) return 'Laptop code: letters, digits, _ or - (e.g. shubham-mbp-m5).';
   if (!v.consent.recording) return 'Recording consent is required.';
   if (v.participant.age_group !== 'adult') {
     if (!v.consent.guardian_consent || !v.consent.child_assent) return 'Minors need guardian consent and their own assent.';
@@ -257,10 +259,10 @@ function renderCard() {
   const sw = screen.width / ppm;
   const sh = screen.height / ppm;
   const diag = Math.hypot(sw, sh) / 25.4;
-  let text = `${ppm.toFixed(2)} CSS px/mm · screen ≈ ${sw.toFixed(0)} × ${sh.toFixed(0)} mm (${diag.toFixed(1)}″ diagonal) · device pixel ratio ${window.devicePixelRatio}`;
+  let text = `Screen about ${sw.toFixed(0)} × ${sh.toFixed(0)} mm (${diag.toFixed(1)}″)`;
   const d = S.device;
   if (d?.dpr_at_calibration && Math.abs(d.dpr_at_calibration - window.devicePixelRatio) > 0.01) {
-    text += ' — browser zoom or display scaling changed since the last measurement; please re-measure.';
+    text += '. Browser zoom or display scaling changed since last time: please measure again.';
   }
   $('#card-readout').textContent = text;
 }
@@ -349,9 +351,9 @@ async function startCamera() {
     sel.replaceChildren(...cams.map((c, i) => el('option', { value: c.deviceId, text: c.label || `Camera ${i + 1}` })));
     if (info.deviceId) sel.value = info.deviceId;
     const effects = Object.entries(info.effects).map(([k, v]) => `${k}: ${v}`).join(', ');
-    let text = `${info.width} × ${info.height} @ ${info.frame_rate ? round(info.frame_rate, 1) : '?'} fps · ${info.label}`;
-    if (effects) text += ` · browser-controlled effects: ${effects}`;
-    if (info.width !== width || info.height !== height) text += ` (asked for ${width} × ${height}; the camera chose this)`;
+    let text = `${info.label}: ${info.width} × ${info.height} at ${info.frame_rate ? round(info.frame_rate, 1) : '?'} fps`;
+    if (info.width !== width || info.height !== height) text += ` (this camera can't do ${width} × ${height})`;
+    if (effects) text += `. Effects the browser reports: ${effects}`;
     $('#camera-readout').textContent = text;
   } catch (err) {
     const os = detectOS();
@@ -782,25 +784,35 @@ function showDone(result) {
   show('done');
   const box = $('#done-summary');
   if (result.error) {
-    $('#done-title').textContent = 'Something went wrong';
+    $('#done-title').textContent = 'The recording could not be saved';
     box.replaceChildren(el('p', { class: 'error', text: result.error }));
     $('#done-view').classList.add('hidden');
     return;
   }
   const v = result.validation;
-  $('#done-title').textContent = v.ok ? 'Session saved and valid' : 'Session saved — needs attention';
-  const rows = Object.entries(v.stats).map(([k, val]) => el('tr', {}, el('td', { text: k }), el('td', { text: String(val) })));
+  $('#done-title').textContent = !v.ok ? 'Recording saved, but it has problems'
+    : v.warnings.length ? 'Recording saved, with warnings' : 'Recording saved';
+  const st = v.stats;
+  const facts = [
+    ['Length', st.duration_s != null ? `${st.duration_s} s` : null],
+    ['Frames', st.frames],
+    ['Frame rate', st.effective_fps != null ? `${st.effective_fps} fps` : null],
+    ['Dropped frames', st.dropped_frames_est],
+    ['Camera', st.resolution ? String(st.resolution).replace('x', ' × ') : null],
+    ['Face visible', st.live_face_ok != null ? `${Math.round(100 * st.live_face_ok)} %` : null],
+    ['Size', st.size_mb != null ? `${st.size_mb} MB` : null],
+  ].filter(([, value]) => value != null);
   const issues = [
-    ...v.errors.map((e) => el('li', { class: 'error', text: `Error: ${e}` })),
-    ...v.warnings.map((w) => el('li', { class: 'warn', text: `Warning: ${w}` })),
+    ...v.errors.map((e) => el('li', { class: 'error', text: e })),
+    ...v.warnings.map((w) => el('li', { class: 'warn', text: w })),
   ];
   box.replaceChildren(
-    el('p', { text: `Folder: ${result.folder}` }),
-    el('table', { class: 'summary' }, ...rows),
-    issues.length ? el('ul', { class: 'issues' }, ...issues) : el('p', { class: 'muted', text: 'No issues found.' }),
-    el('p', { class: 'small muted', text: `Next: uv run eyegaze annotate "${result.folder}"` }),
+    el('p', { class: 'muted', text: 'Next, annotate it: this finds the face and eyes in every frame and estimates where the person looked. It takes under a minute.' }),
+    el('dl', { class: 'done-facts' }, ...facts.map(([k, value]) => el('div', {}, el('dt', { text: k }), el('dd', { text: String(value) })))),
+    ...(issues.length ? [el('h2', { text: v.errors.length ? 'Problems' : 'Warnings' }), el('ul', { class: 'issues' }, ...issues)] : []),
+    el('p', { class: 'done-folder', text: `Saved in ${result.folder}` }),
   );
-  $('#done-view').href = `/viewer/?session=${encodeURIComponent(result.session_id)}`;
+  $('#done-view').href = `/viewer/?session=${encodeURIComponent(result.session_id)}&annotate=1`;
 }
 
 // ---------------------------------------------------------------------------------------

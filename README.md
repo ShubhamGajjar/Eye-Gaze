@@ -16,10 +16,10 @@ Needs [uv](https://docs.astral.sh/uv/) and Google Chrome.
 uv sync                          # creates .venv with Python 3.12 and all dependencies
 uv run eyegaze doctor            # checks OS, hardware, browser, disk, assets
 uv run eyegaze fetch-assets      # face tracker for offline use (once)
-uv run eyegaze                   # opens the app at http://localhost:8765: Record, View or Results
+uv run eyegaze                   # opens the app at http://localhost:8765: Record, Viewer or Results
 ```
 
-Everything runs from that one home page: **Record** a session, **View** any recording frame by
+Everything runs from that one home page: **Record** a session, open any recording in the **Viewer** frame by
 frame with its metrics (per frame on the image, and for the whole session), compare the gaze
 estimates side by side on every recording (**Results**), and see every recording with its checks. Record the 30-second `quick_check` protocol
 first, then a real session (`adult_standard` ~1 min or `child_friendly` ~30 s, each in one

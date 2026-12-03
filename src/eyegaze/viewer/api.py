@@ -324,6 +324,8 @@ def mount_viewer(app: FastAPI, paths: Paths, roots: list[Path] | None = None) ->
 def create_viewer_app(paths: Paths, roots: list[Path] | None = None) -> FastAPI:
     app = FastAPI(title="eyegaze viewer")
     mount_viewer(app, paths, roots)
+    # The app's shared stylesheet and fonts (the viewer page links /static/css/app.css).
+    app.mount("/static", StaticFiles(directory=Path(__file__).parents[1] / "collect" / "static"), name="static")
 
     @app.get("/", include_in_schema=False)
     def root() -> RedirectResponse:

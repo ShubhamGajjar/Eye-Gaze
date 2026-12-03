@@ -28,7 +28,7 @@ uv run pytest                         # all tests (~1 min); MediaPipe tests need
 uv run ruff check src tests           # lint (ruff format is not enforced)
 uv run eyegaze doctor                 # platform / accelerator / browser / disk check
 uv run eyegaze fetch-assets           # cache pinned MediaPipe JS+WASM+model into data/_cache
-uv run eyegaze                        # the app: home page at http://localhost:8765 → Record / View / Results (--no-open, --port, --data-dir)
+uv run eyegaze                        # the app: home page at http://localhost:8765 → Record / Viewer / Results (--no-open, --port, --data-dir)
 uv run eyegaze protocols [NAME]       # list protocols / show a compiled schedule
 uv run eyegaze validate data/raw      # contract checks; exit 1 on errors
 uv run eyegaze annotate data/raw      # → data/derived/<session>/labels.parquet, crops, ...
@@ -58,7 +58,8 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
 The package follows the pipeline order: **1 data collection → 2 checks and audits → 3 training →
 4 testing and evaluation → 5 tuning**. New code goes in the folder of its stage.
 
-- One app (`uv run eyegaze`): `/` home page (Record / View / Results, recordings table),
+- One app (`uv run eyegaze`): `/` home page (Record / Viewer / Results, recordings table with each
+  one's next step; `?annotate=1` on a viewer link starts annotating),
   `/record` recorder, `/viewer/` session viewer, `/results` every annotated recording scored with
   every estimator side by side (`results.html` + `results.js`, data from `/api/view/compare` →
   `viewer/metrics.compare_session`). Keep it one server; `eyegaze view` is only a
@@ -69,7 +70,8 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   version), `simulate.py`, `jobs.py` (the viewer's Annotate button: `annotate` + BlazeGaze for one
   session in a background thread, `POST /api/process/<id>` / `GET /api/process`; one job at a time,
   refused during a recording), `static/` (vanilla JS ES modules, **no build step**:
-  `home.html` + `home.js` home page, `record.html` + `main.js` recorder flow, `head.js`
+  `css/app.css` (the one design system for every page, viewer included), `fonts/` (Atkinson
+  Hyperlegible Next + Mono, OFL, self-hosted), `home.html` + `home.js` home page, `record.html` + `main.js` recorder flow, `head.js`
   head-position guard (reference after the first card, re-check after each card/pause), `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
   `audio.js`, `api.js`, `encoder.worker.js`).
   Also stage 1: `src/eyegaze/preprocess/` — `labels.py` (labels from stimulus log), `face.py`
@@ -98,13 +100,14 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   `image_runner.py`. `data/` (session loader, splits), `hardware.py`, `config.py`, `registry.py`,
   `manifest.py`.
 - `src/eyegaze/viewer/` — read-only session viewer: `api.py` (FastAPI router, mounted in
-  both apps), `metrics.py` (the estimate is one of the pipeline's prediction variants —
+  both apps; `create_viewer_app` also serves `collect/static` at `/static` for `app.css` and the fonts), `metrics.py` (the estimate is one of the pipeline's prediction variants —
   BlazeGaze + offset by default, `landmark_ridge` without BlazeGaze features — scored with the
   pipeline's own `evaluation/metrics/` code and demonstration settings: per-frame `score_*`
   columns plus a session summary, incl. the 3 × 3 tile version of the direction metric; never
   re-implement a metric here), `quickgaze.py`
   (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
-  `viewer.js`, `plots.js`).
+  `viewer.js`, `plots.js`; `viewer.css` is layout only on top of `app.css`; player, then tabs
+  Scores / Plots / Frame details / Event log — plots and frame values render only while their tab is shown).
 - `realtime/` — workstream B's live webcam BlazeGaze tracker in its own environment
   (TensorFlow, patched WebEyeTrack); not part of the pipeline, see `realtime/README.md`.
 - Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,

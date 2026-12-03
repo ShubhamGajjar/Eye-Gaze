@@ -57,6 +57,15 @@ def test_viewer_page_served_by_both_apps(paths):
     assert TestClient(create_app(paths)).get("/viewer/").status_code == 200
 
 
+def test_both_apps_serve_the_shared_stylesheet_and_font(paths):
+    # The viewer page links /static/css/app.css; the standalone `eyegaze view` must serve it too.
+    for app in (create_viewer_app(paths), create_app(paths)):
+        client = TestClient(app)
+        assert "/static/css/app.css" in client.get("/viewer/").text
+        assert client.get("/static/css/app.css").status_code == 200
+        assert client.get("/static/fonts/next-latin.woff2").status_code == 200
+
+
 def _synthetic_session(n=400, n_cal=300, seed=0, iris_noise=0.0):
     """Landmarks whose iris position maps linearly to the target; a still head."""
     rng = np.random.default_rng(seed)

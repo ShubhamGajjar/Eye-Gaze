@@ -38,7 +38,7 @@ uv run eyegaze               # opens the home page at http://localhost:8765
 ```
 
 The home page lists every recording with its checks and has three entry points: **Record**
-(the steps below), **View** (the viewer described under "Afterwards") and **Results** (every
+(the steps below), **Viewer** (described under "Afterwards") and **Results** (every
 recording scored with every estimate, also under "Afterwards").
 
 1. **Participant** — code, age group, consent level, protocol (`adult_standard` ~1 min,
@@ -73,11 +73,12 @@ uv run eyegaze validate data/raw             # all sessions
 uv run eyegaze annotate data/raw             # landmarks, labels, crops → data/derived/
 ```
 
-Then check the recording by eye: **View** on the home page (or *Open in viewer* on the
-recorder's Done screen). Teammates who only browse data can run `uv run eyegaze view
+Then check the recording by eye: **Annotate and open** on the recorder's Done screen, or
+**Annotate** / **Open** next to the recording on the home page (Annotate starts annotating as the
+viewer opens). Teammates who only browse data can run `uv run eyegaze view
 [FOLDERS]` instead, a read-only copy of the viewer that cannot record.
 
-A recording that is not annotated yet shows **Annotate this recording** at the top of the
+A recording that is not annotated yet shows an **Annotate** button at the top of the
 viewer. It runs `eyegaze annotate` and then the BlazeGaze step (`eyegaze blazegaze`) on the
 app's server, with a live progress bar per step, and reloads the recording when done (a 30 s
 recording takes about 20 s on the M5 Pro). One recording at a time, and never while a recording
@@ -91,13 +92,15 @@ the screen, and — once annotated — the eye landmarks, the expected gaze arro
 data/raw` has run, otherwise the `landmark_ridge` baseline; the **Estimate** menu switches
 between them (and BlazeGaze without calibration). Every option is calibrated, if at all, on this
 person's calibration dots only. If the orange estimate follows the white target, frames,
-timestamps and labels agree. All per-frame values are listed on the right; the timeline shows phases,
-valid labels, face detection, blinks and events, and every event in the list is clickable.
+timestamps and labels agree. The timeline shows phases,
+valid labels, face detection, blinks and events. Below it, four tabs: **Scores** (this recording),
+**Plots**, **Frame details** (every value for the current frame) and **Event log** (every event is
+clickable); `‹` / `›` next to the recording menu step to the previous or next recording.
 
 **Metrics.** Each camera frame shows whether it is scored (or why not), its error in mm and
 degrees, its direction (dot's third of the screen → estimate's third) and its tile (the screen
 view is cut into a 3 × 3 grid by dashed lines; dot's tile → estimate's tile, shaded white and
-orange on the screen view), and the "Estimate error" plot shows the error over time. **Session metrics** below the timeline give the same
+orange on the screen view), and the "Estimate error" plot shows the error over time. The **Scores** tab gives the same
 numbers `eyegaze evaluate` reports for the chosen estimate on this session (same code and
 demonstration settings): median and mean error, bias, precision (jitter), data loss, per-block
 error, left/centre/right agreement with Cohen's κ, the same on the 3 × 3 tiles (with the share

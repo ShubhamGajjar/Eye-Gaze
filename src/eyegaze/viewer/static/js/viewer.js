@@ -16,14 +16,14 @@ const EYE = {
 const COLOURED = new Set(['label_valid', 'label_valid_face', 'face_found', 'target_visible', 'on_screen', 'qc_face_ok',
   'score_counted', 'score_dir_match', 'score_tile_match']);
 const GROUPS = [
-  ['Scores (this frame)', /^score_/],
+  ['Scores', /^score_/],
   ['Frame', /^(frame_idx|t_ms|file|has_crops)$/],
-  ['Target & label', /^(phase|block|trial|segment|target_|t_since|label_|attention|trial_aborted|paused|operator|on_screen|offscreen|aoi_)/],
-  ['Estimated gaze', /^(est_|iris_u|iris_v)/],
-  ['Face & head', /^(face_found|n_faces|head_|distance|iris_|ear_|blink)/],
-  ['Gaze label (geometry)', /^gaze_/],
+  ['Dot on screen', /^(phase|block|trial|segment|target_|t_since|label_|attention|trial_aborted|paused|operator|on_screen|offscreen|aoi_)/],
+  ['Estimate', /^(est_|iris_u|iris_v)/],
+  ['Face and head', /^(face_found|n_faces|head_|distance|iris_|ear_|blink)/],
+  ['Direction from the eyes to the dot', /^gaze_/],
   ['Image quality', /^(face_lum|face_clip|face_crush|side_light|eye_sharp|frame_lum)/],
-  ['Live QC (during recording)', /^qc_/],
+  ['Live checks during recording', /^qc_/],
   ['Other', /.*/],
 ];
 
@@ -34,6 +34,7 @@ const S = {
   mirror: true, eyes: true, gaze: true, trail: true, winS: 5, lastSlow: 0, urlTimer: null,
   metricCells: new Map(), eventEls: [], blockRows: [], trialRows: [], estimator: null,
   canProcess: false, job: null, pollTimer: null, rate: null,
+  tab: localStorage.getItem('eyegaze-viewer-tab') || 'scores',
 };
 
 async function getJSON(url) {
@@ -57,31 +58,37 @@ async function init() {
   // Inside the app (`uv run eyegaze`) there is a home page and the Annotate button works; the
   // standalone, read-only `eyegaze view` has neither.
   S.canProcess = await fetch('/api/info').then((r) => r.ok).catch(() => false);
-  if (S.canProcess) for (const id of ['#home-link', '#results-link']) $(id).classList.remove('hidden');
+  if (S.canProcess) document.querySelectorAll('.app-only').forEach((a) => a.classList.remove('hidden'));
   wireControls();
   $('#seek-legend').innerHTML = legendHtml();
-  const sessions = await getJSON(`${API}/sessions`);
+  S.sessions = await getJSON(`${API}/sessions`);
   const sel = $('#session-select');
-  if (!sessions.length) {
-    showBanner('No sessions found. Record one with <code>uv run eyegaze</code>, or pass a folder: <code>uv run eyegaze view examples</code>.');
+  if (!S.sessions.length) {
+    showBanner(S.canProcess ? 'No recordings yet. <a href="/record?protocol=quick_check">Record a 30-second quick check</a> to get one.'
+      : 'No recordings found here. Open another folder, for example: <code>uv run eyegaze view examples</code>');
     return;
   }
-  sel.replaceChildren(...sessions.map((s) => {
-    const o = document.createElement('option');
-    o.value = s.session_id;
-    const flag = s.valid === true ? '✓' : s.valid === false ? '✗' : '·';
-    o.textContent = `${flag} ${s.participant} · ${s.protocol} · ${s.created_at.slice(0, 16).replace('T', ' ')} · ${s.frames} frames${s.annotated ? ' · annotated' : ''}`;
-    return o;
-  }));
+  sel.replaceChildren(...S.sessions.map((s) => new Option(optionText(s), s.session_id)));
   const params = new URLSearchParams(location.search);
   S.estimator = params.get('estimator');
   const want = params.get('session');
-  sel.value = sessions.some((s) => s.session_id === want) ? want : sessions[0].session_id;
+  sel.value = S.sessions.some((s) => s.session_id === want) ? want : S.sessions[0].session_id;
   sel.addEventListener('change', () => loadSession(sel.value));
   $('#estimator').addEventListener('change', (e) => switchEstimator(e.target.value));
   await loadSession(sel.value, Number(params.get('frame')));
-  if (S.canProcess) pollProcess(); // a job started earlier (another tab, a reload) keeps reporting here
+  if (S.canProcess) await pollProcess(); // a job started earlier (another tab, a reload) keeps reporting here
+  // Arriving from an "Annotate" button (home page, results, after recording): start right away.
+  if (params.get('annotate') === '1' && S.canProcess && !S.T.annotated && S.job?.state !== 'running') startProcess(['annotate', 'blazegaze']);
   if (params.get('autoplay') === '1') play();
+}
+
+/** One recording in the picker: who, what, when, and what it still needs. */
+function optionText(s) {
+  const d = new Date(s.created_at);
+  const when = Number.isNaN(d.getTime()) ? s.created_at
+    : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const notes = [s.annotated ? '' : 'not annotated', s.valid === false ? 'problems' : ''].filter(Boolean);
+  return `${s.participant}, ${s.protocol}, ${when}${notes.length ? ` (${notes.join(', ')})` : ''}`;
 }
 
 async function loadSession(sid, frame = NaN) {
@@ -99,15 +106,37 @@ async function loadSession(sid, frame = NaN) {
   ]);
   S.info = info;
   S.events = events;
+  const rec = S.sessions.find((x) => x.session_id === sid);
+  $('#rec-title').textContent = info.meta.participant.participant_id;
+  $('#rec-sub').textContent = rec ? optionText(rec).split(', ').slice(1).join(', ').replace(/ \(.*\)$/, '') : '';
+  document.title = `${info.meta.participant.participant_id} · Viewer · Eye-Gaze`;
+  renderRecNav();
+  renderChecks();
   applyTimeline(T);
   buildEvents();
   buildBlockJump();
   $('#crops').classList.toggle('hidden', !info.has_crops);
   const blockNames = Object.fromEntries(info.blocks.map((b) => [b.index, b.name]));
   S.seek.setData(S.T, events, blockNames);
+  $('#seek-legend').innerHTML = legendHtml(new Set(col('phase') || []));
   let row = 0;
   if (Number.isFinite(frame)) row = rowForFrame(frame);
   setRow(row, { force: true });
+}
+
+/** The recording's own checks (validation), spelled out when any failed or warned. */
+function renderChecks() {
+  const v = S.info.validation;
+  const box = $('#checks-panel');
+  const errors = v?.errors || [];
+  const warnings = v?.warnings || [];
+  box.classList.toggle('hidden', !errors.length && !warnings.length);
+  box.classList.toggle('has-errors', errors.length > 0);
+  if (!errors.length && !warnings.length) return;
+  const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  box.querySelector('summary').textContent = `The recording checks found ${[errors.length ? n(errors.length, 'problem') : '',
+    warnings.length ? n(warnings.length, 'warning') : ''].filter(Boolean).join(' and ')}`;
+  box.querySelector('ul').replaceChildren(...[...errors, ...warnings].map((t) => el('li', { text: t })));
 }
 
 function timelineUrl(sid) {
@@ -125,16 +154,15 @@ function applyTimeline(T) {
   hideBanner();
   const info = S.info;
   if (!T.annotated && S.canProcess) {
-    showBanner('Not annotated yet — only stimulus labels and live QC are shown. Annotating adds eye landmarks, head pose, '
-      + 'blinks and the estimated gaze (BlazeGaze), and usually takes under a minute. ');
-    $('#banner').append(processButton(['annotate', 'blazegaze'], 'Annotate this recording'));
+    showBanner('<span><strong>Not annotated yet.</strong> Annotating finds the face and eyes in every frame and estimates where '
+      + 'the person looked. It takes under a minute.</span>');
+    $('#banner').append(processButton(['annotate', 'blazegaze'], 'Annotate'));
   } else if (!T.annotated) {
-    showBanner(`Not annotated yet — only stimulus labels and live QC are shown. For eye landmarks, head pose, blinks
-      and the estimated gaze run <code>uv run eyegaze annotate "${esc(info.folder)}"</code> and reload.`);
+    showBanner(`<span><strong>Not annotated yet.</strong> Run <code>uv run eyegaze annotate "${esc(info.folder)}"</code>, then reload.</span>`);
   } else if (!T.metrics?.available && !T.quick_gaze) {
-    showBanner(`Estimated gaze unavailable: ${esc(T.metrics?.reason || 'too few frames with a detected face during fixations')}.`);
+    showBanner(`<span>No gaze estimate for this recording: ${esc(T.metrics?.reason || 'too few frames with a face while the eyes were on a dot')}.</span>`);
   } else if (!T.metrics?.available) {
-    showBanner(`Metrics unavailable: ${esc(T.metrics.reason)}. The orange dot is the rough per-session check instead.`);
+    showBanner(`<span>No scores: ${esc(T.metrics.reason)}. The orange dot is only a rough check of this recording.</span>`);
   }
   renderChips();
   renderFitInfo();
@@ -168,16 +196,15 @@ function setRow(j, { fromPlay = false, force = false } = {}) {
   S.i = Math.max(0, Math.min(S.T.n - 1, j));
   renderFrame();
   renderScreen();
-  renderPlots();
+  if (S.tab === 'plots') renderPlots();
   S.seek.draw(val('t_ms'));
   renderClock();
   const now = performance.now();
   if (force || !fromPlay || now - S.lastSlow > 120) {
     S.lastSlow = now;
-    renderMetrics();
+    if (S.tab === 'frame') { renderMetrics(); renderCrops(); }
     renderScoresCursor();
-    renderEventsCursor(!fromPlay);
-    renderCrops();
+    if (S.tab === 'events') renderEventsCursor(!fromPlay);
     clearTimeout(S.urlTimer);
     S.urlTimer = setTimeout(() => history.replaceState(null, '', `?session=${encodeURIComponent(S.sid)}&frame=${val('frame_idx')}`
       + (S.estimator ? `&estimator=${encodeURIComponent(S.estimator)}` : '')), 300);
@@ -316,19 +343,20 @@ function drawGazeArrow(ctx, pts, W, H, lw) {
 }
 
 function updateHud(pts) {
-  const t = val('t_ms') - col('t_ms')[0];
-  const line1 = `frame ${val('frame_idx')}  ·  ${fmtS(t)}  ·  ${val('phase') || ''}${S.mirror ? '  ·  mirrored' : ''}`;
-  const line2 = `label ${val('label_valid') ? '✓ valid' : '✗ not valid'}`
-    + (S.T.annotated ? `  ·  face ${val('face_found') ? '✓' : '✗'}  ·  blink ${val('blink') ? 'yes' : 'no'}` : '')
-    + (pts === undefined ? '  ·  loading landmarks…' : '');
-  $('#hud').textContent = [line1, line2, ...frameScoreLines()].join('\n');
+  const lines = hasMetrics() ? frameScoreLines() : [];
+  if (!lines.length) {
+    lines.push(`${val('label_valid') ? 'eyes settled on the dot' : 'eyes not settled'}`
+      + (S.T.annotated ? `  ·  face ${val('face_found') ? 'found' : 'not found'}${val('blink') ? '  ·  blink' : ''}` : ''));
+  }
+  if (pts === undefined) lines.push('loading the eyes…');
+  $('#hud').textContent = lines.join('\n');
 }
 
 /** This frame's contribution to the session metrics, for the HUD on the camera image. */
 function frameScoreLines() {
   if (!hasMetrics()) return [];
   const note = val('score_note');
-  const head = note === 'scored' ? '● scored' : `○ not scored: ${note}`;
+  const head = note === 'scored' ? '● counts toward the scores' : `○ doesn't count: ${note}`;
   const bits = [];
   const mm = val('score_error_mm');
   if (mm != null) bits.push(`error ${fmt(mm)} mm · ${fmt(val('score_error_deg'), 1)}°`);
@@ -348,7 +376,8 @@ function renderScreen() {
   const sc = meta.screen;
   const c = $('#screen-canvas');
   const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(200, c.parentElement.clientWidth);
+  const pad = getComputedStyle(c.parentElement);
+  const cssW = Math.max(200, c.parentElement.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight));
   const margin = 22;
   const drawW = cssW - 2;
   const drawH = (drawW * sc.height_css) / sc.width_css;
@@ -491,12 +520,12 @@ function renderScreen() {
   // caption
   ctx.font = '11px system-ui, sans-serif';
   ctx.fillStyle = '#8b95a5';
-  let cap = t[0] != null ? `target (${val('target_x_px')?.toFixed(0)}, ${val('target_y_px')?.toFixed(0)}) px` : 'no target on screen';
+  let cap = t[0] != null ? `dot at (${val('target_x_px')?.toFixed(0)}, ${val('target_y_px')?.toFixed(0)}) px` : 'no dot on screen';
   if (e[0] != null && t[0] != null) {
     const err = val('score_error_mm') ?? Math.hypot((e[0] - t[0]) * sc.width_mm, (e[1] - t[1]) * sc.height_mm);
     const deg = val('score_error_deg');
     cap += `  ·  estimate off by ${err.toFixed(0)} mm${deg != null ? ` (${deg.toFixed(1)}°)` : ''}`;
-    if (hasMetrics()) cap += val('score_counted') ? '  ·  scored' : '  ·  not scored';
+    if (hasMetrics()) cap += val('score_counted') ? '  ·  counts' : "  ·  doesn't count";
   }
   ctx.fillText(cap, 2, cssH - 6);
 }
@@ -512,7 +541,7 @@ function renderPlots() {
   const base = { t0, t1, cur, shade };
   drawPlot($('#p-x'), times, { ...base, range: [-0.05, 1.05], series: [
     { values: col('target_x_norm'), color: '#ffffff' }, { values: col('est_x_norm'), color: '#ff9f1c' }],
-    empty: est ? '' : 'target only (annotate for the estimate)' });
+    empty: est ? '' : 'dot only: annotate to add the estimate' });
   drawPlot($('#p-y'), times, { ...base, range: [-0.05, 1.05], series: [
     { values: col('target_y_norm'), color: '#ffffff' }, { values: col('est_y_norm'), color: '#ff9f1c' }] });
   const yaw = col('head_yaw_deg') || col('qc_yaw_deg');
@@ -520,13 +549,13 @@ function renderPlots() {
     { values: yaw, color: '#39c5cf' },
     { values: col('head_pitch_deg') || col('qc_pitch_deg'), color: '#db61a2' },
     { values: col('head_roll_deg') || col('qc_roll_deg'), color: '#a5d6a7' }],
-    empty: 'no head pose (annotate the session)' });
+    empty: 'annotate to see the head' });
   drawPlot($('#p-iris'), times, { ...base, blink: col('blink'), series: [
     { values: col('iris_u_r'), color: '#39c5cf' }, { values: col('iris_u_l'), color: '#58a6ff' }],
-    empty: 'no eye landmarks (annotate the session)' });
+    empty: 'annotate to see the eyes' });
   drawPlot($('#p-err'), times, { ...base, floor: 0, shade: col('score_counted'), series: [
     { values: col('score_error_mm'), color: '#ff9f1c' }],
-    empty: hasMetrics() ? 'no estimate here' : 'no metrics (annotate the session)' });
+    empty: hasMetrics() ? 'no estimate here' : 'annotate to see the error' });
 }
 
 function renderClock() {
@@ -541,65 +570,52 @@ function renderChips() {
   const m = S.info.meta;
   const v = S.info.validation;
   const q = S.T.quick;
+  const fps = m.stats.effective_fps;
+  const lowFps = m.camera.frame_rate && fps < 0.8 * m.camera.frame_rate;
   const chips = [
-    [m.participant.participant_id, ''],
-    [`${m.protocol.name} (${m.protocol.profile})`, ''],
-    [`${m.camera.width}×${m.camera.height}`, ''],
-    [`${m.stats.effective_fps} fps`, m.camera.frame_rate && m.stats.effective_fps < 0.8 * m.camera.frame_rate ? 'warn' : ''],
-    [`${m.stats.n_frames} frames · ${(m.stats.duration_ms / 1000).toFixed(0)} s`, ''],
-    [m.capture.timestamp_source, m.capture.timestamp_source === 'rvfc_captureTime' ? 'ok' : 'warn'],
-    [m.status, m.status === 'complete' ? 'ok' : 'warn'],
-    [v ? (v.ok ? `valid · ${v.warnings.length} warnings` : `${v.errors.length} errors`) : 'not validated', v ? (v.ok ? 'ok' : 'bad') : 'warn'],
-    [S.T.annotated ? 'annotated' : 'not annotated', S.T.annotated ? 'ok' : 'warn'],
-  ];
+    m.status !== 'complete' ? ['Ended early', 'warn'] : null,
+    v ? (!v.ok ? ['Problems found', 'bad'] : v.warnings.length ? [`${v.warnings.length} warning${v.warnings.length > 1 ? 's' : ''}`, 'warn']
+      : ['Checks passed', 'ok']) : ['Not checked', ''],
+    S.T.annotated ? null : ['Not annotated', 'warn'],
+    [`${(m.stats.duration_ms / 1000).toFixed(0)} s, ${m.stats.n_frames} frames`, ''],
+    [lowFps ? `Low frame rate: ${fps} fps` : `${Math.round(fps)} fps`, lowFps ? 'warn' : ''],
+    m.capture.timestamp_source !== 'rvfc_captureTime'
+      ? ['Approximate frame times', 'warn', 'This browser did not report when each frame was captured, so frame times are estimated.'] : null,
+  ].filter(Boolean);
+  const metrics = [];
   if (hasMetrics()) {
-    const err = spatial('evaluation', 'error_deg_median');
     const mm = spatial('evaluation', 'error_mm_median');
-    if (err?.value != null) chips.push([`error ${err.value.toFixed(1)}° (${fmt(mm?.value)} mm)`, '']);
-    const d = S.T.metrics.direction;
-    if (d?.accuracy != null) chips.push([`direction ${pct(d.accuracy)}`, '']);
-    const tg = S.T.metrics.tiles;
-    if (tg?.accuracy != null) chips.push([`tile ${pct(tg.accuracy)}`, '']);
-  } else if (q?.median_error_deg != null) {
-    chips.push([`estimate ≈ ${q.median_error_deg.toFixed(1)}° (${q.median_error_mm.toFixed(0)} mm)`, '']);
+    const deg = spatial('evaluation', 'error_deg_median');
+    if (mm?.value != null) metrics.push(['Error', `${fmt(mm.value)} mm`, `Typical distance from the dot (${fmt(deg?.value, 1)}°)`]);
+    if (S.T.metrics.tiles?.accuracy != null) metrics.push(['Tile', pct(S.T.metrics.tiles.accuracy), 'Estimate in the same ninth of the screen as the dot']);
+    if (S.T.metrics.direction?.accuracy != null) metrics.push(['Third', pct(S.T.metrics.direction.accuracy), 'Estimate in the same third (left, centre, right) as the dot']);
+  } else if (q?.median_error_mm != null) {
+    metrics.push(['Rough check', `${q.median_error_mm.toFixed(0)} mm`, 'A quick per-recording fit, not a gaze model']);
   }
-  const sync = S.info.sync?.display_latency_ms_used;
-  if (sync != null) chips.push([`display latency ${sync.toFixed(0)} ms`, '']);
-  $('#chips').replaceChildren(...chips.map(([text, cls]) => {
-    const s = document.createElement('span');
-    s.className = `chip ${cls}`;
-    s.textContent = text;
-    return s;
-  }));
+  $('#chips').replaceChildren(
+    ...chips.map(([text, cls, title]) => el('span', { class: `chip ${cls}`, text, ...(title ? { title } : {}) })),
+    ...(metrics.length ? [el('span', { class: 'gap' })] : []),
+    ...metrics.map(([name, value, title]) => el('span', { class: 'chip metric', title }, `${name} `, el('b', { text: value }))),
+  );
 }
 
 function renderFitInfo() {
   const q = S.T.quick;
+  const box = $('#fit-info');
   if (hasMetrics()) {
     const M = S.T.metrics;
     const cal = M.model.calibration || {};
     const n = spatial('evaluation', 'frames')?.value;
-    const how = M.model.name === 'blazegaze'
-      ? 'a small CNN pretrained on other people (WebEyeTrack), reading an eye-strip image + head pose'
-      : 'iris position + head angle → screen, a straight-line fit';
-    const fit = cal.frames ? `calibrated on this participant's calibration dots only (${cal.frames} frames, ${cal.points} points)`
-      : 'no calibration: the pretrained output as is';
-    $('#fit-info').textContent = `Estimated gaze = ${M.model.label}: ${how}; ${fit}. Scored against the displayed dots on `
-      + `${n != null ? n : 'the'} frames outside the calibration dots, with the same code and settings as \`eyegaze evaluate\` `
-      + `(variant ${M.model.variant}; Session metrics below).`
-      + (M.model.name !== 'blazegaze' && !(S.T.estimators || []).some((e) => e.id.startsWith('blazegaze'))
-        ? (S.canProcess ? ' ' : ' For the BlazeGaze estimate run `uv run eyegaze blazegaze data/raw` (needs `uv sync --extra train`).')
-        : '');
-    if (S.canProcess && M.model.name !== 'blazegaze' && !(S.T.estimators || []).some((e) => e.id.startsWith('blazegaze'))) {
-      $('#fit-info').append(processButton(['blazegaze'], 'Add the BlazeGaze estimate'));
-    }
+    const fit = cal.frames ? `calibrated on this person's ${cal.points} calibration dots` : 'not calibrated';
+    box.textContent = `${M.model.label}, ${fit}. Scored on ${n != null ? `${n} other frames` : 'the other frames'}.`;
+    const noBlaze = M.model.name !== 'blazegaze' && !(S.T.estimators || []).some((e) => e.id.startsWith('blazegaze'));
+    if (noBlaze && S.canProcess) box.append(processButton(['blazegaze'], 'Add the BlazeGaze estimate'));
+    else if (noBlaze) box.append(' For BlazeGaze, run ', el('code', { text: 'uv run eyegaze blazegaze data/raw' }), '.');
     return;
   }
-  $('#fit-info').textContent = q
-    ? `Estimated gaze = ${q.method}, trained on ${q.trained_on} (${q.train_frames} frames), scored on ${q.scored_on} `
-      + `(${q.test_frames} frames): median error ${q.median_error_mm?.toFixed(0)} mm`
-      + (q.median_error_deg != null ? ` ≈ ${q.median_error_deg.toFixed(1)}°` : '')
-      + '. A rough per-session check, not a gaze model: if it follows the target, the recording is consistent.'
+  box.textContent = q
+    ? `Rough check only: a straight-line fit on this recording lands ${q.median_error_mm?.toFixed(0)} mm from the dot. `
+      + 'If it follows the dot, the recording is consistent.'
     : '';
 }
 
@@ -614,6 +630,8 @@ function buildMetrics() {
     const names = S.T.columns.filter((c) => !used.has(c) && re.test(c));
     if (!names.length) continue;
     names.forEach((n) => used.add(n));
+    const group = document.createElement('div');
+    group.className = 'metric-group';
     const h = document.createElement('h3');
     h.textContent = title;
     const dl = document.createElement('dl');
@@ -627,9 +645,10 @@ function buildMetrics() {
       const dd = document.createElement('dd');
       row.append(dt, dd);
       dl.append(row);
-      S.metricCells.set(n, { dd, row });
+      S.metricCells.set(n, { dd, row, group });
     }
-    box.append(h, dl);
+    group.append(h, dl);
+    box.append(group);
   }
   applyMetricFilter();
 }
@@ -654,7 +673,13 @@ function renderMetrics() {
 
 function applyMetricFilter() {
   const q = $('#metric-filter').value.trim().toLowerCase();
-  for (const [name, { row }] of S.metricCells) row.style.display = !q || name.toLowerCase().includes(q) ? 'contents' : 'none';
+  const shown = new Set();
+  for (const [name, { row, group }] of S.metricCells) {
+    const on = !q || name.toLowerCase().includes(q);
+    row.style.display = on ? 'contents' : 'none';
+    if (on) shown.add(group);
+  }
+  for (const { group } of S.metricCells.values()) group.classList.toggle('hidden', !shown.has(group));
 }
 
 // -- session metrics --------------------------------------------------------------------
@@ -700,14 +725,14 @@ function buildScores() {
   S.trialRows = [];
   if (!M?.available) {
     $('#scores-sub').textContent = '';
-    box.replaceChildren(el('p', { class: 'muted', text: M?.reason ? `No metrics: ${M.reason}.` : 'No metrics.' }));
+    box.replaceChildren(el('p', { class: 'muted', text: M?.reason ? `No scores yet: ${M.reason}.` : 'No scores yet.' }));
     return;
   }
-  $('#scores-sub').textContent = `${M.model.label} vs the ${M.reference} · ${M.settings_status} settings`;
+  $('#scores-sub').textContent = `${M.model.label}, compared with the dots on screen`;
   const cards = el('div', { class: 'score-cards' });
 
   // Accuracy (computer-vision error)
-  const acc = el('div', { class: 'card' }, el('h3', { text: 'Accuracy (CV error)' }));
+  const acc = el('div', { class: 'card' }, el('h3', { text: 'Error' }));
   const med = spatial('evaluation', 'error_deg_median');
   if (med?.value != null) {
     const dl = el('dl');
@@ -715,45 +740,44 @@ function buildScores() {
     const by = spatial('evaluation', 'bias_y_px')?.value;
     const cal = spatial('calibration (in-sample fit)', 'error_mm_median')?.value;
     dl.append(
-      ...stat('Median error', `${fmt(spatial('evaluation', 'error_mm_median')?.value)} mm · ${fmt(med.value, 2)}° · ${fmt(spatial('evaluation', 'error_px_median')?.value)} px`,
+      ...stat('Median error', `${fmt(spatial('evaluation', 'error_mm_median')?.value)} mm (${fmt(med.value, 2)}°)`,
         'Typical distance between the estimate and the dot (half the scored frames are closer than this).'),
-      ...stat('Mean error (accuracy)', `${fmt(spatial('evaluation', 'accuracy_deg')?.value, 2)}°`,
+      ...stat('Mean error', `${fmt(spatial('evaluation', 'accuracy_deg')?.value, 2)}°`,
         'Average distance between the estimate and the dot, in degrees of visual angle.'),
-      ...stat('Bias (left/right)', bx == null ? '—' : `${bx >= 0 ? '+' : ''}${fmt(bx)} px ${bx >= 0 ? '(too far right)' : '(too far left)'}`,
+      ...stat('Sideways bias', bx == null ? '—' : `${fmt(Math.abs(bx))} px ${bx >= 0 ? 'right' : 'left'}`,
         'Average sideways offset: does the estimate always land to one side of the dot?'),
-      ...stat('Bias (up/down)', by == null ? '—' : `${by >= 0 ? '+' : ''}${fmt(by)} px ${by >= 0 ? '(too low)' : '(too high)'}`,
+      ...stat('Up/down bias', by == null ? '—' : `${fmt(Math.abs(by))} px ${by >= 0 ? 'low' : 'high'}`,
         'Average vertical offset: does the estimate always land above or below the dot?'),
-      ...stat('Precision (jitter)', `${fmt(spatial('evaluation', 'precision_rms_s2s_deg')?.value, 2)}°`,
-        'How shaky the estimate is from one frame to the next while the eyes hold still (RMS sample-to-sample).'),
+      ...stat('Jitter', `${fmt(spatial('evaluation', 'precision_rms_s2s_deg')?.value, 2)}°`,
+        'How shaky the estimate is from one frame to the next while the eyes hold still.'),
       ...stat('Data loss', pct(spatial('evaluation', 'data_loss')?.value),
         'Scored frames where the estimate was missing (blink, lost face).'),
       ...stat('Frames scored', fmt(spatial('evaluation', 'frames')?.value),
         'Settled dot frames with a face and no blink, outside the calibration dots.'),
     );
     acc.append(dl);
-    if (cal != null) acc.append(el('p', { class: 'small muted', text: `Calibration dots (what the estimate was fitted on, not a score): ${fmt(cal)} mm.` }));
+    if (cal != null) acc.append(el('p', { class: 'small muted', text: `On the calibration dots it was fitted to: ${fmt(cal)} mm (not a score).` }));
   } else acc.append(unavailableRow(med));
   cards.append(acc);
 
   // Direction (left / centre / right agreement)
   const d = M.direction;
-  const dir = el('div', { class: 'card' }, el('h3', { text: 'Direction (left · centre · right)' }));
+  const dir = el('div', { class: 'card' }, el('h3', { text: 'Thirds (left, centre, right)' }));
   if (d?.outcome === 'ok') {
     const dl = el('dl');
     dl.append(
-      ...stat('Correct third', pct(d.accuracy), 'Frames where the estimate is in the same third of the screen as the dot (missing estimates count as wrong).'),
-      ...stat('Correct, when estimated', pct(d.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
-      ...stat('No estimate', pct(d.no_prediction_rate), 'Scored frames with no estimate (blink, lost face).'),
-      ...stat("Cohen's κ", fmt(d.kappa, 2), 'Agreement corrected for chance: 1 = perfect, 0 = no better than guessing. Psychologists use it for coder agreement.'),
+      ...stat('Same third as the dot', pct(d.accuracy), 'Frames where the estimate is in the same third of the screen as the dot (missing estimates count as wrong).'),
+      ...stat('…when there is an estimate', pct(d.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
+      ...stat('No estimate', pct(d.no_prediction_rate), 'Counted frames with no estimate (blink, lost face).'),
+      ...stat('Better than chance (κ)', fmt(d.kappa, 2), "Cohen's kappa: 1 = perfect agreement, 0 = no better than guessing. Psychologists use it to compare two coders."),
     );
     const rows = DIR_ROWS.filter((r) => DIR_COLS.some((c) => d.matrix[r]?.[c]));
     const table = el('table', { class: 'matrix' },
       el('thead', {}, el('tr', {}, el('th', { text: 'dot ↓ · est. →' }), ...DIR_COLS.map((c) => el('th', { title: c, text: DIR_SHORT[c] || c })))),
       el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { text: DIR_SHORT[r] || r }),
         ...DIR_COLS.map((c) => el('td', { class: r === c ? 'diag' : '', text: String(d.matrix[r]?.[c] ?? 0) }))))));
-    dir.append(dl, table, el('p', { class: 'small muted', text: 'Frame counts (off = off screen, none = no estimate). '
-      + 'The dashed lines on the screen view mark the thirds.' }));
-  } else dir.append(el('p', { class: 'small muted', text: `Unavailable: ${d?.reason || 'no direction result'}` }));
+    dir.append(dl, el('details', {}, el('summary', { text: 'Frame counts (dot third → estimate third)' }), table));
+  } else dir.append(el('p', { class: 'small muted', text: `Not available: ${d?.reason || 'no result'}` }));
   cards.append(dir);
   cards.append(tilesCard(M.tiles));
 
@@ -763,18 +787,18 @@ function buildScores() {
   if (lag?.value != null) {
     const dl = el('dl');
     dl.append(
-      ...stat('Dot-onset lag', `${fmt(lag.value)} ms`, 'How long after each dot jumps the estimate gets halfway to the new dot (median over jumps).'),
-      ...stat('Spread (IQR)', `${fmt(spatial('dot onsets', 'onset_lag_iqr_ms')?.value)} ms`, 'Middle 50 % range of the per-jump lags.'),
+      ...stat('Onset lag', `${fmt(lag.value)} ms`, 'How long after each dot jumps the estimate gets halfway to the new dot (median over jumps).'),
+      ...stat('Spread', `${fmt(spatial('dot onsets', 'onset_lag_iqr_ms')?.value)} ms`, 'The middle half of the per-jump lags spans this much.'),
       ...stat('Jumps timed', `${fmt(spatial('dot onsets', 'onset_jumps_timed')?.value)} of ${spatial('dot onsets', 'onset_jumps_timed')?.n ?? '?'}`,
         'Dot jumps where the arrival could be timed; the others are left out, never guessed.'),
     );
-    tim.append(dl, el('p', { class: 'small muted', text: `${lag.reason}. Includes the person's own reaction time (eyes take ~200–300 ms to move).` }));
+    tim.append(dl, el('p', { class: 'small muted', text: "Includes the person's own reaction time: eyes take about 200–300 ms to move." }));
   } else tim.append(unavailableRow(lag));
   cards.append(tim);
 
   // Per block
   const blocks = (M.spatial || []).filter((r) => r.scope.startsWith('block:') && r.metric === 'error_mm_median');
-  const blk = el('div', { class: 'card wide' }, el('h3', { text: 'Error per block' }));
+  const blk = el('div', { class: 'card wide' }, el('h3', { text: 'Error in each block' }));
   if (blocks.length) {
     const tbody = el('tbody');
     for (const r of blocks) {
@@ -794,13 +818,14 @@ function buildScores() {
       tbody.append(tr);
     }
     blk.append(el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, ...['block', 'frames', 'median error', 'degrees', 'data loss'].map((h) => el('th', { text: h })))), tbody));
-  } else blk.append(el('p', { class: 'small muted', text: 'No block has enough scored frames.' }));
+      el('thead', {}, el('tr', {}, ...['Block', 'Frames', 'Median error', 'In degrees', 'Data loss'].map((h) => el('th', { text: h })))), tbody),
+    el('p', { class: 'small muted', text: 'Click a block to jump to it.' }));
+  } else blk.append(el('p', { class: 'small muted', text: 'No block has enough counted frames.' }));
   cards.append(blk);
 
-  // Looking-time measures per picture trial (psychology)
-  const beh = el('div', { class: 'card wide' }, el('h3', { text: 'Looking-time measures (picture trials)' }));
+  // Looking-time measures per picture trial (psychology); built-in protocols have none.
   if (M.behavioural.length) {
+    const beh = el('div', { class: 'card wide' }, el('h3', { text: 'Looking-time measures (picture trials)' }));
     const tbody = el('tbody');
     for (const t of M.behavioural) {
       const cells = BEHAVIOURAL.map(([metric, , dp, unit]) => {
@@ -817,39 +842,33 @@ function buildScores() {
       tbody.append(tr);
     }
     beh.append(el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'trial' }), ...BEHAVIOURAL.map(([, h]) => el('th', { text: h })))), tbody),
-    el('p', { class: 'small muted', text: 'Each cell: displayed dot → estimate. Hover a grey cell for the reason. Against displayed '
-      + "targets, latency and true dwell need real gaze (hand coding or an eye tracker), so they show as unavailable." }));
-  } else beh.append(el('p', { class: 'small muted', text: M.trials_note }));
-  cards.append(beh);
+      el('thead', {}, el('tr', {}, el('th', { text: 'Trial' }), ...BEHAVIOURAL.map(([, h]) => el('th', { text: h })))), tbody),
+    el('p', { class: 'small muted', text: 'Each cell: from the dot → from the estimate. Hover a grey cell to see why it is missing.' }));
+    cards.append(beh);
+  }
 
-  const help = el('details', { class: 'score-help' }, el('summary', { text: 'What do these numbers mean?' }),
+  const help = el('details', { class: 'score-help' }, el('summary', { text: 'Which frames count?' }),
     el('ul', {},
-      el('li', { text: 'Every number compares the orange estimate with the white dot, only on frames where the dot is a fair answer: '
-        + 'settled (eyes had time to land), face found, no blink, and not one of the calibration dots the estimate learned from.' }),
-      el('li', { text: 'The dots show where the person was asked to look, so this measures agreement with intended looking, not proof of where the eyes went.' }),
-      el('li', { text: 'Per frame: the camera image shows "scored" or why not, the error for that frame, the direction (dot third → estimate third) '
-        + 'and the tile (dot tile → estimate tile; on the screen view the dot\'s tile is shaded white, the estimate\'s orange when it differs). '
-        + 'The "Estimate error" plot shows it over time; scored frames are shaded green.' }),
-      el('li', { text: 'Agreement statistics across people (ICC, Bland–Altman, confidence intervals) need at least 5 participants: '
-        + 'uv run eyegaze evaluate configs/experiments/recorded_sessions.yaml' })));
+      el('li', { text: 'Only steady frames: the eyes had time to land on the dot, the face was found, no blink, and not one of the '
+        + 'calibration dots the estimate was fitted to. The camera image says whether the current frame counts.' }),
+      el('li', { text: 'The dot is where the person was asked to look, so the scores measure agreement with that, not proof of where the eyes went.' })));
   box.replaceChildren(cards, help);
 }
 
 /** The 3 × 3 tile version of the direction metric: which ninth of the screen holds the dot's centre vs the estimate. */
 function tilesCard(tg) {
-  const card = el('div', { class: 'card' }, el('h3', { text: 'Tiles (3 × 3 grid)' }));
+  const card = el('div', { class: 'card' }, el('h3', { text: 'Tiles (3 × 3)' }));
   if (tg?.outcome !== 'ok') {
-    card.append(el('p', { class: 'small muted', text: tg ? `Unavailable: ${tg.reason}`
-      : 'Unavailable: the server is running older code than this page. Restart `uv run eyegaze` and reload.' }));
+    card.append(el('p', { class: 'small muted', text: tg ? `Not available: ${tg.reason}`
+      : 'Not available: the server is running older code than this page. Restart it (uv run eyegaze) and reload.' }));
     return card;
   }
   const dl = el('dl');
   dl.append(
-    ...stat('Correct tile', pct(tg.accuracy), "Frames where the estimate is in the same tile as the dot's centre (missing estimates count as wrong)."),
-    ...stat('Correct, when estimated', pct(tg.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
-    ...stat('No estimate', pct(tg.no_prediction_rate), 'Scored frames with no estimate (blink, lost face).'),
-    ...stat("Cohen's κ", fmt(tg.kappa, 2), 'Agreement corrected for chance over the 9 tiles + off screen: 1 = perfect, 0 = no better than guessing.'),
+    ...stat('Same tile as the dot', pct(tg.accuracy), "Frames where the estimate is in the same tile as the dot's centre (missing estimates count as wrong)."),
+    ...stat('…when there is an estimate', pct(tg.accuracy_predicted), 'The same, counting only frames that have an estimate.'),
+    ...stat('No estimate', pct(tg.no_prediction_rate), 'Counted frames with no estimate (blink, lost face).'),
+    ...stat('Better than chance (κ)', fmt(tg.kappa, 2), "Cohen's kappa over the 9 tiles and off screen: 1 = perfect, 0 = no better than guessing."),
   );
   const cells = TILES.map((t) => {
     const row = tg.matrix[t] || {};
@@ -859,7 +878,7 @@ function tilesCard(tg) {
     const miss = Object.entries(row).filter(([p, c]) => p !== t && c > 0).sort((a, b) => b[1] - a[1])[0];
     const title = `dot in ${t}: ${n} frames, estimate in the same tile ${pct(r)}`
       + (miss ? `; most often instead: ${miss[0]} (${miss[1]})` : '');
-    return el('div', { class: 'tile', title, style: `background: color-mix(in srgb, var(--ok) ${Math.round(10 + 50 * r)}%, var(--panel))` },
+    return el('div', { class: 'tile', title, style: `background: color-mix(in srgb, var(--ok) ${Math.round(8 + 40 * r)}%, var(--surface))` },
       el('b', { text: pct(r) }), el('span', { text: `${n} frames` }));
   });
   const rows = TILE_COLS.slice(0, -1).filter((r) => TILE_COLS.some((c) => tg.matrix[r]?.[c]));
@@ -868,9 +887,8 @@ function tilesCard(tg) {
     el('tbody', {}, ...rows.map((r) => el('tr', {}, el('th', { title: r, text: TILE_SHORT[r] }),
       ...TILE_COLS.map((c) => el('td', { class: r === c ? 'diag' : '', text: String(tg.matrix[r]?.[c] ?? 0) }))))));
   card.append(dl, el('div', { class: 'tilegrid', title: 'Each tile: how often the estimate landed in the tile that held the dot' }, ...cells),
-    el('details', {}, el('summary', { class: 'small', text: 'All counts (dot tile → estimate tile)' }), table),
-    el('p', { class: 'small muted', text: "Each tile: of the scored frames with the dot's centre there, the share where the estimate was in the same tile. "
-      + 'The dashed lines on the screen view mark the tiles. Dots close to a line flip tile with a few mm of error.' }));
+    el('p', { class: 'small muted', text: 'Each tile: how often the estimate landed in it when the dot was there. Dots near a dashed line flip tile with a few mm of error.' }),
+    el('details', {}, el('summary', { text: 'Frame counts (dot tile → estimate tile)' }), table));
   return card;
 }
 
@@ -903,7 +921,7 @@ function buildEvents() {
   const t0 = col('t_ms')[0];
   const types = [...new Set(S.events.map((e) => e.event))].sort();
   const filt = $('#event-filter');
-  filt.replaceChildren(new Option('all', ''), ...types.map((t) => new Option(t, t)));
+  filt.replaceChildren(new Option('All events', ''), ...types.map((t) => new Option(t, t)));
   const list = $('#events');
   S.eventEls = S.events.map((e) => {
     const li = document.createElement('li');
@@ -1023,8 +1041,42 @@ function jumpSegment(dir) {
   }
 }
 
+function showTab(name) {
+  if (!['scores', 'plots', 'frame', 'events'].includes(name)) name = 'scores';
+  S.tab = name;
+  localStorage.setItem('eyegaze-viewer-tab', name);
+  for (const t of ['scores', 'plots', 'frame', 'events']) {
+    const on = t === name;
+    const b = $(`#tab-btn-${t}`);
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $(`#tab-${t}`).classList.toggle('hidden', !on);
+  }
+  if (S.T) setRow(S.i, { force: true });
+  if (S.T && name === 'events') renderEventsCursor(true);
+}
+
+/** Previous / next recording in the picker (newest first). */
+function renderRecNav() {
+  const sel = $('#session-select');
+  $('#rec-prev').disabled = sel.selectedIndex >= sel.options.length - 1;
+  $('#rec-next').disabled = sel.selectedIndex <= 0;
+}
+
+function stepRecording(dir) {
+  const sel = $('#session-select');
+  const k = sel.selectedIndex - dir;
+  if (k < 0 || k >= sel.options.length) return;
+  sel.selectedIndex = k;
+  loadSession(sel.value);
+}
+
 function wireControls() {
   S.seek = new SeekBar($('#seek'), $('#seek-tip'), { onSeek: seekTime });
+  for (const t of ['scores', 'plots', 'frame', 'events']) $(`#tab-btn-${t}`).addEventListener('click', () => showTab(t));
+  showTab(S.tab);
+  $('#rec-prev').addEventListener('click', () => stepRecording(-1));
+  $('#rec-next').addEventListener('click', () => stepRecording(1));
   $('#b-play').addEventListener('click', () => (S.playing ? pause() : play()));
   $('#b-prev').addEventListener('click', () => step(-1));
   $('#b-next').addEventListener('click', () => step(1));
@@ -1128,8 +1180,11 @@ async function pollProcess(watching = false) {
   }
   if (!wasRunning) return; // an old finished job: nothing to show
   const opt = [...$('#session-select').options].find((o) => o.value === job.session_id);
-  if (job.state === 'done' && opt && job.steps.some((s) => s.name === 'annotate' && s.status === 'done')
-    && !opt.textContent.endsWith(' · annotated')) opt.textContent += ' · annotated';
+  const rec = S.sessions?.find((x) => x.session_id === job.session_id);
+  if (job.state === 'done' && opt && rec && job.steps.some((s) => s.name === 'annotate' && s.status === 'done')) {
+    rec.annotated = true;
+    opt.textContent = optionText(rec);
+  }
   if (job.state === 'done' && job.session_id === S.sid) {
     if (job.steps.some((s) => s.name === 'blazegaze' && s.status === 'done')) S.estimator = null; // show the new default
     await loadSession(S.sid, val('frame_idx'));

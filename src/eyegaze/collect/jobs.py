@@ -22,8 +22,8 @@ from eyegaze.config import Paths
 log = logging.getLogger(__name__)
 
 STEPS = {  # name → what the viewer shows; always run in this order
-    "annotate": "Annotate: face landmarks, head pose, blinks, labels",
-    "blazegaze": "BlazeGaze estimate: eye images through the pretrained network",
+    "annotate": "Find the face and eyes in every frame",
+    "blazegaze": "Estimate where the person looked (BlazeGaze)",
 }
 PROGRESS_EVERY = 5  # frames between progress updates
 
@@ -103,8 +103,8 @@ class JobRunner:
         out = annotate_session(root, self.paths.derived, face_model_path(self.paths.cache),
                                progress=progress, progress_every=PROGRESS_EVERY)
         s = annotation_summary(out)
-        return "done", (f"face found in {s['faces_found']} of {s['frames']} frames; "
-                        f"{s['valid_labels_with_face']} usable dot labels")
+        return "done", (f"face found in {s['faces_found']} of {s['frames']} frames, "
+                        f"{s['valid_labels_with_face']} usable for scoring")
 
     def _blazegaze(self, root: Path, progress: Callable[[int, int], None]) -> tuple[str, str]:
         if not torch_available():
@@ -118,4 +118,4 @@ class JobRunner:
         except ValueError as exc:  # no face in any frame
             return "skipped", str(exc)
         m = load_features(out.parent)["manifest"]
-        return "done", f"eye images for {m['frames_ok']} of {m['frames']} frames on {m['device']}"
+        return "done", f"estimate for {m['frames_ok']} of {m['frames']} frames"
