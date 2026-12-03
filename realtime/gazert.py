@@ -134,58 +134,72 @@ class GazeTracker:
         """Gaze head with the current weights on precomputed features (fast)."""
         return np.asarray(self.wet.blazegaze.gaze_mlp(inputs, training=False), dtype=float)
 
-    def calibrate(self, adapt_set, calib_set, check_set) -> dict:
-        """Try every calibration method and keep the one with the lowest error on the check
-        dots, which the methods never saw.
+    def reset(self) -> None:
+        """Back to the pretrained model with no correction.
 
-        Each ``*_set`` is (results, targets_norm, dot_ids). ``adapt_set`` is one sample per
-        calibration dot (the few-shot adaptation, 10 steps at lr 1e-4 as in the upstream demo);
-        ``calib_set`` is every settled calibration sample, used to fit the 2-D corrections;
-        ``check_set`` holds the samples of the separate check dots.
-
-        Methods: {pretrained, adapted} model x {no correction, per-axis offset and scale,
-        full affine}. On the eyegaze pilots (5 calibration dots) the affine fit overfitted, but
-        in a live 9-dot session the error was mostly a vertical offset that adaptation alone
-        did not remove, so which one helps depends on the session; measuring it is the fix.
-
-        Every calibration restarts from the pretrained weights. Upstream keeps adapting on top
-        of earlier calibrations, and its pruning of old calibration samples crashes once they
-        are 60 s old (it indexes a list with a timestamp), so its sample store is cleared."""
+        Upstream keeps adapting on top of earlier calibrations, and its pruning of old
+        calibration samples crashes once they are 60 s old (it indexes a list with a
+        timestamp), so its sample store is cleared too."""
         self.correction = None
         self.wet.affine_matrix = None
         for v in self.wet.calib_data.values():
             v.clear()
         self.wet.blazegaze.gaze_mlp.set_weights(self._pretrained)
-        # The adaptation only changes the gaze head, so the encoder runs once per sample.
-        f_cal, f_chk = self.features(calib_set[0]), self.features(check_set[0])
-        weights = {"pretrained": self._pretrained}
-        preds = {"pretrained": (self.head(f_cal), self.head(f_chk))}
-        self.wet.adapt_from_gaze_results(adapt_set[0], np.asarray(adapt_set[1], dtype=float),
-                                         affine_transform=False, steps_inner=10, inner_lr=1e-4, pt_type="calib")
-        weights["adapted"] = self.wet.blazegaze.gaze_mlp.get_weights()
-        preds["adapted"] = (self.head(f_cal), self.head(f_chk))
 
-        cal_t, chk_t, chk_ids = np.asarray(calib_set[1]), np.asarray(check_set[1]), np.asarray(check_set[2])
-        methods = {}
-        for model_name, (p_cal, p_chk) in preds.items():
-            for corr_name, fit in (("none", None), ("offset_scale", fit_axis_linear), ("affine", fit_affine)):
-                m = None if fit is None else fit(p_cal, cal_t)
-                methods[f"{model_name}+{corr_name}"] = {
-                    "map": m, "weights": model_name,
-                    "check_error_cm": self.error_cm(apply_map(m, p_chk), chk_t, chk_ids),
-                    "calib_error_cm": self.error_cm(apply_map(m, p_cal), cal_t, np.asarray(calib_set[2])),
-                }
-        best = min(methods, key=lambda k: methods[k]["check_error_cm"])
-        self.wet.blazegaze.gaze_mlp.set_weights(weights[methods[best]["weights"]])
-        self.correction = methods[best]["map"]
-        p_best = apply_map(self.correction, preds[methods[best]["weights"]][1])
+    def _adapt(self, results, targets) -> list:
+        """Few-shot adaptation of the gaze head from the pretrained weights (10 steps at lr 1e-4,
+        as in the upstream demo); returns the adapted weights, which stay loaded."""
+        self.reset()
+        self.wet.adapt_from_gaze_results(list(results), np.asarray(targets, dtype=float),
+                                         affine_transform=False, steps_inner=10, inner_lr=1e-4, pt_type="calib")
+        return self.wet.blazegaze.gaze_mlp.get_weights()
+
+    def calibrate(self, adapt_set, calib_set) -> dict:
+        """Fit to one person from their calibration dots only, trying every method and keeping
+        the one that predicts a dot best when that dot was left out of the fit.
+
+        Each ``*_set`` is (results, targets_norm, dot_ids). ``adapt_set`` is one sample per
+        calibration dot (for the adaptation); ``calib_set`` is every other settled sample of
+        those dots (for the 2-D corrections and the comparison).
+
+        Methods: {pretrained, adapted} model x {no correction, per-axis offset and scale,
+        full affine}. On the eyegaze pilots the affine fit overfitted, but in a live session the
+        error was mostly a vertical offset that adaptation alone did not remove, so which one
+        helps depends on the session; measuring it is the fix. Leaving one dot out at a time
+        (adaptation and correction both refitted without it) measures that on the calibration
+        dots themselves, so the rest of a recording stays unseen for scoring, as in the
+        project's own per-person calibration (eyegaze ``training/calibration.py``)."""
+        corrections = {"none": None, "offset_scale": fit_axis_linear, "affine": fit_affine}
+        # The adaptation only changes the gaze head, so the encoder runs once per sample.
+        self.reset()
+        f_cal = self.features(calib_set[0])
+        cal_t, cal_ids = np.asarray(calib_set[1], dtype=float), np.asarray(calib_set[2])
+        ad_r, ad_t, ad_ids = list(adapt_set[0]), np.asarray(adapt_set[1], dtype=float), np.asarray(adapt_set[2])
+        p_pre = self.head(f_cal)
+        held = {f"{m}+{c}": np.zeros_like(cal_t) for m in ("pretrained", "adapted") for c in corrections}
+        for d in np.unique(cal_ids):
+            keep, out = ad_ids != d, cal_ids == d
+            self._adapt([r for r, k in zip(ad_r, keep, strict=True) if k], ad_t[keep])
+            for model_name, p in (("pretrained", p_pre), ("adapted", self.head(f_cal))):
+                for corr_name, fit in corrections.items():
+                    m = None if fit is None else fit(p[~out], cal_t[~out])
+                    held[f"{model_name}+{corr_name}"][out] = apply_map(m, p[out])
+        errors = {k: self.error_cm(p, cal_t, cal_ids) for k, p in held.items()}
+        best = min(errors, key=errors.get)
+        model_name, corr_name = best.split("+")
+        # The chosen method, refitted on every dot.
+        if model_name == "adapted":
+            self._adapt(ad_r, ad_t)
+        else:
+            self.reset()
+        fit = corrections[corr_name]
+        self.correction = None if fit is None else fit(self.head(f_cal), cal_t)
         return {
             "method": best,
-            "check_error_cm": methods[best]["check_error_cm"],
-            "check_error_cm_per_dot": [self.error_cm(p_best[chk_ids == d], chk_t[chk_ids == d], None)
-                                       for d in np.unique(chk_ids)],
-            "methods": {k: {"check_error_cm": v["check_error_cm"], "calib_error_cm": v["calib_error_cm"]}
-                        for k, v in methods.items()},
+            "heldout_error_cm": errors[best],
+            "heldout_error_cm_per_dot": [self.error_cm(held[best][cal_ids == d], cal_t[cal_ids == d], None)
+                                         for d in np.unique(cal_ids)],
+            "methods": {k: {"heldout_error_cm": v} for k, v in errors.items()},
             "correction": None if self.correction is None else self.correction.tolist(),
         }
 

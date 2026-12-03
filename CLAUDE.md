@@ -108,8 +108,15 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
   `viewer.js`, `plots.js`; `viewer.css` is layout only on top of `app.css`; player, then tabs
   Scores / Plots / Frame details / Event log — plots and frame values render only while their tab is shown).
-- `realtime/` — workstream B's live webcam BlazeGaze tracker in its own environment
-  (TensorFlow, patched WebEyeTrack); not part of the pipeline, see `realtime/README.md`.
+- `realtime/` — the live demo in its own environment (TensorFlow, patched WebEyeTrack, plus
+  `eyegaze` as an editable dependency): workstream B's live webcam BlazeGaze tracker, and
+  `live_session.py`, the project's three parts in order: (1) plays the `adult_standard` protocol
+  and records it with `SessionWriter` into `data/raw/`; (2) plays the recording back through
+  BlazeGaze, fitted on its calibration block only; (3) scores it live with `evaluation/metrics/`
+  (`target_trace`, `spatial_measures`, `direction_measures`). Not part of the pipeline; see
+  `realtime/README.md`.
+  `demo.py` (repo root, standard library only) starts the app and the live demo together; the
+  app's nav and home page link to it at http://127.0.0.1:8770/.
 - Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,
   `docs/pipeline_needs_from_data.md`.
 - `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`. `runs/` (gitignored) holds pipeline runs and `runs/_cache/`.

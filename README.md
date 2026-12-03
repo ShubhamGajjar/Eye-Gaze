@@ -19,6 +19,11 @@ uv run eyegaze fetch-assets      # face tracker for offline use (once)
 uv run eyegaze                   # opens the app at http://localhost:8765: Record, Viewer or Results
 ```
 
+**Live demo** (the three parts one after the other, on whoever sits at the webcam: 1 record a
+session, 2 play it back through the model, 3 score it live): set up
+`realtime/` once (see [realtime/README.md](realtime/README.md)), then `python demo.py`. It starts
+this app and the live demo together and opens the live demo; its recordings appear here too.
+
 Everything runs from that one home page: **Record** a session, open any recording in the **Viewer** frame by
 frame with its metrics (per frame on the image, and for the whole session), compare the gaze
 estimates side by side on every recording (**Results**), and see every recording with its checks. Record the 30-second `quick_check` protocol
@@ -71,7 +76,8 @@ src/eyegaze/
     geometry/     angles, screen↔camera, intrinsics, gaze normalization
     data/         session loader, participant splits, public dataset loaders            [A/C]
     hardware.py   OS / accelerator abstraction (cuda > mps > cpu)
-realtime/       live webcam BlazeGaze tracker, own environment (realtime/README.md)      [B]
+realtime/       live demo: record (protocol) -> BlazeGaze on the playback -> live metrics, own env   [B]
+demo.py         starts the app and the live demo together (python demo.py)
 configs/        protocols, metric spec, experiments (see configs/README.md)
 docs/           plan, data contract, dataset guides, hardware notes
 examples/       session_example — a tiny simulated session in the contract format

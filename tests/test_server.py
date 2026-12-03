@@ -48,6 +48,7 @@ def test_protocols_and_info(paths):
     assert record.status_code == 200 and 'id="setup-form"' in record.text
     results = client.get("/results")
     assert results.status_code == 200 and "/static/js/results.js" in results.text
+    assert 'href="http://127.0.0.1:8770/"' in home.text  # the live demo (realtime/)
     for asset in ("main.js", "home.js", "results.js"):
         assert client.get(f"/static/js/{asset}").status_code == 200
 
