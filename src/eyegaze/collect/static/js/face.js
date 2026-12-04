@@ -236,7 +236,7 @@ export function evaluate(m, light, th, profile) {
   const checks = [];
   const add = (id, label, ok, required, value, hint) => checks.push({ id, label, ok, required, value, hint });
   if (!m || m.nFaces === 0) {
-    add('face', 'Face visible', false, true, '', "We can't see a face — sit in front of the camera.");
+    add('face', 'Face visible', false, true, '', 'No face in view. Sit in front of the camera.');
     return checks;
   }
   add('face', 'Face visible', true, true, '', '');
@@ -261,17 +261,17 @@ export function evaluate(m, light, th, profile) {
   else if (m.pitch < -th.max_pitch_deg) poseHint = 'Lift your chin a little.';
   else if (Math.abs(m.roll) > th.max_roll_deg) poseHint = "Keep your head level (don't tilt it).";
   add('pose', 'Facing the screen', !poseHint, true,
-    `yaw ${Math.round(m.yaw)}° pitch ${Math.round(m.pitch)}° roll ${Math.round(m.roll)}°`, poseHint);
+    `turn ${Math.round(m.yaw)}°, tilt ${Math.round(m.pitch)}°, roll ${Math.round(m.roll)}°`, poseHint);
   const blink = Math.max(m.blinkL ?? 0, m.blinkR ?? 0);
   add('eyes', 'Eyes open', blink <= th.max_blink, true, '', 'Open your eyes and look at the screen.');
-  add('iris', 'Eyes big enough in the picture', m.irisPx >= th.min_iris_px, true, `iris ${m.irisPx.toFixed(1)} px`,
+  add('iris', 'Eyes big enough in the picture', m.irisPx >= th.min_iris_px, true, `iris ${m.irisPx.toFixed(0)} px wide`,
     'Move closer, or choose a higher camera resolution.');
   if (light) {
     let hint = '';
-    if (light.clipped > 0.08) hint = 'Too much light on the face (or a bright window) — dim it or turn a little.';
-    else if (light.crushed > 0.35) hint = 'The face is in shadow — add a light in front of you.';
-    else if (light.sideRatio > 2.0) hint = 'Light comes from one side — face the window or lamp.';
-    add('light', 'Even lighting', !hint, false, `side ratio ${light.sideRatio.toFixed(2)}`, hint);
+    if (light.clipped > 0.08) hint = 'Too much light on the face, or a bright window. Dim it or turn a little.';
+    else if (light.crushed > 0.35) hint = 'The face is in shadow. Add a light in front of you.';
+    else if (light.sideRatio > 2.0) hint = 'Light comes from one side. Face the window or lamp.';
+    add('light', 'Even lighting', !hint, false, `one side ${light.sideRatio.toFixed(1)}× brighter`, hint);
   }
   return checks;
 }

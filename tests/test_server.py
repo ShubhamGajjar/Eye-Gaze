@@ -40,7 +40,7 @@ def test_protocols_and_info(paths):
     client = TestClient(create_app(paths))
     names = {p["name"] for p in client.get("/api/protocols").json()}
     assert {"adult_standard", "child_friendly", "quick_check"} <= names
-    assert client.get("/api/info").json()["data_dir"] == str(paths.data)
+    assert client.get("/api/info").json()["open_sessions"] == []
     home = client.get("/")
     assert home.status_code == 200 and 'href="/record"' in home.text and 'href="/viewer/"' in home.text
     assert 'href="/results"' in home.text
@@ -48,7 +48,8 @@ def test_protocols_and_info(paths):
     assert record.status_code == 200 and 'id="setup-form"' in record.text
     results = client.get("/results")
     assert results.status_code == 200 and "/static/js/results.js" in results.text
-    assert 'href="http://127.0.0.1:8770/"' in home.text  # the live demo (realtime/)
+    assert 'href="/estimator"' in home.text  # the Real-Time Estimator, a page of this app
+    assert 'id="recording-rows"' in client.get("/viewer/").text and "recording-rows" not in home.text  # the list is on the Viewer
     for asset in ("main.js", "home.js", "results.js"):
         assert client.get(f"/static/js/{asset}").status_code == 200
 
@@ -114,3 +115,14 @@ def test_vendor_only_serves_whitelisted_assets(paths):
     client = TestClient(create_app(paths))
     assert client.get("/vendor/../../etc/passwd").status_code == 404
     assert client.get("/vendor/anything.js").status_code == 404
+
+
+def test_cache_policy(paths):
+    """Fonts are kept, pages and scripts re-checked (edits show at once), API answers never stored."""
+    client = TestClient(create_app(paths))
+    cc = lambda url: client.get(url).headers.get("cache-control")  # noqa: E731
+    assert cc("/static/fonts/nunito-latin.woff2") == cc("/static/favicon.svg") == "public, max-age=604800"
+    assert cc("/static/js/home.js") == cc("/static/css/app.css") == cc("/") == cc("/viewer/") == "no-cache"
+    assert cc("/api/info") == cc("/api/protocols") == "no-store"
+    js = client.get("/static/js/home.js")
+    assert client.get("/static/js/home.js", headers={"if-none-match": js.headers["etag"]}).status_code == 304

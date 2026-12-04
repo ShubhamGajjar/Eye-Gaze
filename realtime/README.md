@@ -1,32 +1,16 @@
-# Live demo and live gaze tracker (BlazeGaze on CPU)
+# Live gaze tracker (BlazeGaze on CPU)
 
-The project's **live demo**: its three parts one after the other, on the person at the webcam,
-on a laptop CPU (no GPU). Every screen is labelled with its part (dark, neutral theme).
+Workstream B's real-time point-of-gaze tracker. It shows where on the screen a person is looking,
+live from an ordinary webcam, on a laptop CPU (no GPU). It calibrates to each person in about 20
+seconds and saves every frame's estimate to a CSV. It records nothing for the dataset.
 
-| Part | What happens live |
-|---|---|
-| **1 · Data collection** (Shubham, workstream A) | After a camera and face check, the recorder's own `adult_standard` protocol plays full screen: about a minute of still dots in 5 levels. Every camera frame is saved with eyegaze's `SessionWriter` into `data/raw/<session>/`, labelled with where the dot was, and eyegaze's validator checks it. It is an ordinary recording: the eyegaze Viewer and Results open it. The page then lists what was recorded (levels, frames, files) |
-| **2 · Model prediction** (Bhavya, workstream B) | The recording is played back through BlazeGaze at the speed it was recorded. During level 1 (the recorder's 9 calibration dots) the model learns the person's eyes; it is then fitted on those dots only and predicts every frame. The replay runs full screen: the recording's dot (white) where it was, the model's guess (orange) over it, the recorded video with the tracked eyes on the left |
-| **3 · Metrics** (Samuel, workstream C) | eyegaze's own metric functions (`target_trace`, `spatial_measures`, `direction_measures`, demonstration settings) score the predictions every second during the playback, and once more at the end |
+It is standalone: run it from this folder (Quick start below). The eyegaze app does not start or
+link to it. The app's own **Real-Time Estimator** (`uv run eyegaze` → Real-Time Estimator) is a
+page of the app that runs eyegaze's BlazeGaze (the TF.js weights, in PyTorch) on the browser's
+camera; this folder runs the Keras weights in TensorFlow, with the extras listed below.
 
-Start it from the repository folder with `python demo.py`. That starts this app and the
-eyegaze app together, and opens the live demo at http://127.0.0.1:8770. The results page sums up
-the three parts, links to the recording in the eyegaze Viewer, and offers to run the fitted
-model live on the webcam.
-
-The recording differs from one made in the eyegaze recorder in three ways, all
-written into the session's notes:
-
-- frames are captured by this server, so `t_ms` is this server's clock (one clock for frames,
-  dots and events);
-- the dot times are the schedule as played here, so the display's own delay is not measured;
-- there is no head-position check between levels.
-
-After part 3 the session also gets two extra files: `live_metrics.json` (the calibration and
-the final numbers) and `live_gaze_trace.csv` (the model's estimate for every frame).
-
-It lives in its own folder with its own environment (TensorFlow), and imports `eyegaze` for the
-recording and the metrics. It runs next to eyegaze's own BlazeGaze:
+It lives in its own folder with its own environment. It doesn't import or change `eyegaze`,
+and runs next to it:
 
 - **`eyegaze blazegaze`** (in `src/eyegaze/models/blazegaze/`) scores **recorded** sessions
   offline. It uses the TF.js weights from WebEyeTrack's browser demo, run in PyTorch and NumPy.
@@ -46,8 +30,6 @@ uv sync
 uv run python app.py            # opens http://127.0.0.1:8770 in your browser
 ```
 
-Or, from the repository folder, `python demo.py` to start it together with the eyegaze app.
-
 `third_party/` is gitignored. It is the same commit `eyegaze` pins in `collect/assets.py`,
 with our patch applied (see below).
 
@@ -61,15 +43,21 @@ uv run python bench.py --frames ../data/raw/<session>/frames --resize 1280x720  
 uv run python bench.py --camera 0 --seconds 15
 ```
 
-The page walks through the three parts above (<kbd>Esc</kbd> stops a recording early and keeps
-it), then the results. From the results, **Try the model live on your webcam** runs the fitted
-model on the camera: an orange dot (smoothed) follows your gaze, and five rings turn green
-when the dot reaches them. Keys:
+The page walks through four steps:
 
-- <kbd>H</kbd> hides the camera panel;
-- <kbd>Esc</kbd> stops and saves (duration, frame rate, share of frames tracked, CSV path).
+1. **Check camera.** Your webcam with the tracked eyelids and irises drawn on it, the eye
+   strip the model receives, a checklist with plain hints, and a live map of where the model
+   thinks you are looking.
+2. **Calibrate.** Full screen, 9 dots (about 20 s): eyegaze's adult calibration grid.
+3. **Live tracking.** An orange dot follows your gaze, and the small white dot is the raw
+   estimate before smoothing. Five rings turn green when the dot reaches them. Keys:
+   - <kbd>S</kbd> toggles smoothing;
+   - <kbd>H</kbd> hides the camera panel;
+   - <kbd>C</kbd> recalibrates;
+   - <kbd>Esc</kbd> stops and saves.
+4. **Results.** Duration, frame rate, the share of frames tracked, the accuracy, and the CSV path.
 
-**Quit** (top right) turns the camera off and stops `app.py`.
+**Quit** (top right) turns the camera off and closes the tracker.
 
 ## The model: BlazeGaze
 
@@ -126,9 +114,9 @@ no gaze estimate.
 |---|---|---|
 | **Face tracking in MediaPipe VIDEO mode.** Our own landmarker follows the face across frames; WebEyeTrack re-detects it every frame in IMAGE mode | Steadier landmarks give a steadier gaze and fewer lost faces | On a pilot participant wearing glasses, the face was found in 727 of 727 frames instead of 659, and jitter during fixations fell from 2.12 to 0.81 cm. Landmarks take 6.6 ms instead of 7.4 ms. Accuracy improved in 3 of 4 same-frame comparisons, but fast pursuit for that participant got worse (4.99 to 6.04 cm) |
 | **One Euro smoothing** (min cutoff 0.3 Hz, beta 0.02) instead of the upstream demo's Kalman settings | It smooths hard while the eyes are still and follows quickly when they move | On a live recording: 67 ms lag instead of 133 ms, residual error 0.94 instead of 1.26 cm, slightly less jitter |
-| **Calibration that checks itself.** Fitted only on the recording's calibration block (level 1, eyegaze's 9-dot adult grid), like eyegaze's own per-person calibration, so every other frame stays unseen for the metrics. Six methods are tried: {pretrained, fine-tuned head} × {no correction, per-axis shift and scale, full affine}. Each is scored leaving one dot out at a time (fine-tuning and correction refitted without it); the best is refitted on all 9 dots | The best method differed: fine-tuning alone won on the pilot recordings, but a live session's vertical offset needed the affine fit | Live session (earlier version, picked on 5 separate check dots): 5.6 cm uncalibrated to 3.3 cm. The leave-one-out fit takes about 6.5 s |
+| **Calibration that checks itself.** 9 dots (eyegaze's adult grid). Six methods are tried: {pretrained, fine-tuned head} × {no correction, per-axis shift and scale, full affine}. Each is scored leaving one dot out at a time (fine-tuning and correction refitted without it); the best is refitted on all 9 dots | The best method differed: fine-tuning alone won on the pilot recordings, but a live session's vertical offset needed the affine fit | Live session (earlier version, picked on 5 separate check dots): 5.6 cm uncalibrated to 3.3 cm. The leave-one-out comparison takes about 6.5 s on the laptop below, 1.4 s on an Apple M5 Pro |
 | **Every calibration restarts from the pretrained weights.** Upstream adapts on top of earlier calibrations | Old samples from another head position shouldn't leak in. Upstream's pruning of old samples also crashes once they are 60 s old (it indexes a list with a timestamp) | Recalibrating works at any time |
-| **Faster calibration fit.** The frozen encoder runs once per sample, and only the small head runs for each method | The first version took about 10 s for one fit | About 1.7 s for one fit (the leave-one-out comparison does 10) |
+| **Faster calibration fit.** The frozen encoder runs once per sample, and only the small head runs for each method | The first version took about 10 s for one fit, with the screen frozen on the last dot | About 1.7 s for one fit (the leave-one-out comparison does 10), with a "working out your calibration" message |
 | **Vectorized head-pose code.** Two per-landmark Python loops in WebEyeTrack's 3-D face reconstruction | 35 ms per frame on its own made 30 fps impossible | 2 ms per frame, identical results (within 2e-5 cm) |
 | **Compatibility patch** (`patches/webeyetrack.patch`) | Upstream targets Python 3.10, TF 2.11 and MediaPipe 0.10 | Fixes dataclass defaults that fail on Python 3.11+, removes an unused `mediapipe.python` import, passes the model path as a string, and fills MediaPipe 1.x's `None` landmark fields. The vectorized code above is in the same patch |
 | **Browser UI and CSV output** | A clear, step-by-step tool in the style of the eyegaze recorder | The page shows the camera with tracked eyes, the eye strip, hints, accuracy in plain words, and test rings. It warns when the camera sends no video and reconnects by itself |
@@ -159,7 +147,8 @@ On an AMD Ryzen AI 9 HX 370 laptop CPU under Windows 11, with no GPU:
   preprocessing about 1.6 ms, BlazeGaze about 7.3 ms. That is 47–62 fps of capacity, so the
   webcam's 30 fps is the limit. 1920×1080 is similar (16.7 ms).
 - **Tracking.** The face and eyes were tracked in 98–99% of frames in three live sessions.
-- **Accuracy.** In a live session, 3.3 cm on the 5 check dots after calibration (5.6 cm before)
+- **Accuracy.** In a live session with the earlier calibration, 3.3 cm on 5 separate check dots
+  after calibration (5.6 cm before)
   on a 28.6 cm wide screen, roughly 3–4° at 55 cm. On the eyegaze pilot recordings (5-point
   calibration, pursuit frames as the test), 2.8 and 5.8 cm.
 
@@ -169,10 +158,12 @@ On an AMD Ryzen AI 9 HX 370 laptop CPU under Windows 11, with no GPU:
 - **Large areas only.** About 3 cm of error is enough for large areas of interest, not small
   ones.
 - **Timing.** At 30 fps, timing is precise to about 33 ms.
+- **Slightly optimistic accuracy.** The number shown is measured on the calibration dots, each
+  left out of the fit in turn, and the method is picked by that same number.
 - **Camera guesses.** The focal length is assumed (image width), so the face-distance estimate
   can be off.
-- **Head position.** The calibration is tied to where the head was during level 1; record a
-  new session after moving a lot.
+- **Head position.** The calibration is tied to where the head was during it; recalibrate (C)
+  after moving a lot.
 - **Not yet measured live.** The newest version, with VIDEO-mode tracking and the One Euro
   filter, has no live accuracy session yet.
 
@@ -181,11 +172,10 @@ On an AMD Ryzen AI 9 HX 370 laptop CPU under Windows 11, with no GPU:
 | File | What it does |
 |---|---|
 | `app.py` | Local web server, Python standard library only. Serves the page, a video stream with the tracked eyes, and an event stream with the gaze; receives commands |
-| `engine.py` | Camera thread (reconnects if the camera drops), face-check hints, the three parts in order (record, play back through the model with the fit after level 1, score), CSV logging of live tracking, and the state the page shows |
-| `live_session.py` | One recording: plays the protocol and writes it with eyegaze's `SessionWriter`, keeps the model's predictions, and scores them with eyegaze's metric functions |
+| `engine.py` | Camera thread (reconnects if the camera drops), face-check hints, the 9-dot calibration, CSV logging, and the state the page shows |
 | `gazert.py` | The tracker: VIDEO-mode landmarks, then BlazeGaze, then the per-person correction; the six calibration methods, compared leaving one dot out; One Euro smoothing; screen geometry; CSV writer |
 | `bench.py` | CPU speed of the full pipeline on a frame folder or the webcam |
-| `static/` | The page (plain HTML, CSS and JS, styled like the eyegaze recorder) |
+| `static/` | The page (plain HTML, CSS and JS) |
 | `patches/webeyetrack.patch` | Our changes to WebEyeTrack at commit 75fbd2f |
 
 ## Troubleshooting

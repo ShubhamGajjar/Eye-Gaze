@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { $, el, median, params } from './util.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const S = { data: null, info: null, a: 'blazegaze_offset', b: 'landmark_ridge', metric: 'error_mm', resizeQueued: false };
+const S = { data: null, a: 'blazegaze_offset', b: 'landmark_ridge', metric: 'error_mm', resizeQueued: false };
 
 // -- small helpers ------------------------------------------------------------------------
 
@@ -267,7 +267,7 @@ function renderSummary() {
       const v = med(e.id, m.id);
       const top = v != null && best[m.id] != null && fmt(m, v) === fmt(m, best[m.id]);
       const td = el('td', { class: `num${m.id === S.metric ? ' current' : ''}` });
-      if (top) td.append(el('strong', { text: fmt(m, v) }), el('span', { class: 'best', text: 'best' }));
+      if (top) td.append(el('strong', { text: fmt(m, v) })); // bold alone marks the best
       else td.textContent = fmt(m, v);
       return td;
     })));
@@ -302,7 +302,7 @@ function renderPerSession(m) {
       });
     }
     cells.push(el('td', {}, !r.results && r.reason.includes('annotate') && r.status !== 'recording'
-      ? el('a', { class: 'button primary small-btn', href: `/viewer/?session=${encodeURIComponent(r.session_id)}&annotate=1`, text: 'Annotate' })
+      ? el('a', { class: 'button primary small-btn step-viewer', href: `/viewer/?session=${encodeURIComponent(r.session_id)}&annotate=1`, text: 'Annotate' })
       : el('a', { class: 'button small-btn', href: viewerUrl(r.session_id, S.a), text: 'Open' })));
     return el('tr', {}, ...cells);
   });
@@ -326,6 +326,19 @@ function renderTodo() {
   $('#todo').replaceChildren(...notes);
 }
 
+/** Nothing scored yet: say what to do next, with the button for it. */
+function renderEmpty() {
+  const todo = S.data.sessions.find((r) => r.status !== 'recording');
+  $('#results-empty-text').textContent = todo
+    ? 'Annotate a recording to score it. It takes under a minute per recording.'
+    : 'Record a session, then annotate it to see how close each estimate lands.';
+  $('#results-empty-actions').replaceChildren(...(todo
+    ? [el('a', { class: 'button primary big step-viewer', href: `/viewer/?session=${encodeURIComponent(todo.session_id)}&annotate=1`, text: `Annotate ${todo.participant}` }),
+      el('a', { class: 'button big', href: '/viewer/#recordings', text: 'All recordings' })]
+    : [el('a', { class: 'button primary big step-record', href: '/record', text: 'Record a session' }),
+      el('a', { class: 'button big', href: '/record?protocol=quick_check', text: 'Quick check (30 s)' })]));
+}
+
 // -- page -----------------------------------------------------------------------------------
 
 function render() {
@@ -333,13 +346,15 @@ function render() {
   hideTip();
   const m = metricById(S.metric);
   const pairs = scored().map((row) => ({ row, a: value(row, S.a, m.id), b: value(row, S.b, m.id) }));
-  if (!scored().length) {
-    $('#kpis').replaceChildren();
-    $('#chart').replaceChildren(el('p', { class: 'muted', text: 'Nothing to compare yet. Annotate a recording first (Recordings page, Annotate).' }));
-  } else {
-    renderKpis(m, pairs);
-    renderChart(m, pairs);
+  const empty = !scored().length;
+  document.querySelectorAll('.results-body').forEach((n) => n.classList.toggle('hidden', empty));
+  $('#results-empty').classList.toggle('hidden', !empty);
+  if (empty) {
+    renderEmpty();
+    return;
   }
+  renderKpis(m, pairs);
+  renderChart(m, pairs);
   renderSummary();
   renderPerSession(m);
   renderTodo();
@@ -356,9 +371,7 @@ async function load() {
     requestAnimationFrame(() => { S.resizeQueued = false; render(); });
   });
   try {
-    const [data, info] = await Promise.all([api('/api/view/compare'), api('/api/info').catch(() => null)]);
-    S.data = data;
-    S.info = info;
+    S.data = await api('/api/view/compare');
     fillControls();
     render();
   } catch (err) {

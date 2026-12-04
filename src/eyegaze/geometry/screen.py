@@ -19,14 +19,6 @@ from __future__ import annotations
 import numpy as np
 
 
-def css_to_mm(xy_css: np.ndarray, px_per_mm: float) -> np.ndarray:
-    return np.asarray(xy_css, dtype=np.float64) / px_per_mm
-
-
-def mm_to_css(xy_mm: np.ndarray, px_per_mm: float) -> np.ndarray:
-    return np.asarray(xy_mm, dtype=np.float64) * px_per_mm
-
-
 def screen_mm_to_camera(xy_mm: np.ndarray, camera_offset_mm: tuple[float, float]) -> np.ndarray:
     """(..., 2) screen mm → (..., 3) camera-frame mm (OpenCV axes)."""
     xy = np.asarray(xy_mm, dtype=np.float64)

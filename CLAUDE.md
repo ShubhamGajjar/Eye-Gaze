@@ -28,7 +28,7 @@ uv run pytest                         # all tests (~1 min); MediaPipe tests need
 uv run ruff check src tests           # lint (ruff format is not enforced)
 uv run eyegaze doctor                 # platform / accelerator / browser / disk check
 uv run eyegaze fetch-assets           # cache pinned MediaPipe JS+WASM+model into data/_cache
-uv run eyegaze                        # the app: home page at http://localhost:8765 → Record / Viewer / Results (--no-open, --port, --data-dir)
+uv run eyegaze                        # the app: home page at http://localhost:8765 → Record / Viewer / Results / Real-Time Estimator (--no-open, --port, --data-dir)
 uv run eyegaze protocols [NAME]       # list protocols / show a compiled schedule
 uv run eyegaze validate data/raw      # contract checks; exit 1 on errors
 uv run eyegaze annotate data/raw      # → data/derived/<session>/labels.parquet, crops, ...
@@ -58,20 +58,34 @@ validate. `?auto=1` skips the face check and auto-continues cards; `?dev=1` show
 The package follows the pipeline order: **1 data collection → 2 checks and audits → 3 training →
 4 testing and evaluation → 5 tuning**. New code goes in the folder of its stage.
 
-- One app (`uv run eyegaze`): `/` home page (Record / Viewer / Results, recordings table with each
-  one's next step; `?annotate=1` on a viewer link starts annotating),
-  `/record` recorder, `/viewer/` session viewer, `/results` every annotated recording scored with
+- One app (`uv run eyegaze`): `/` home page (a few totals under the headline, the Record / Viewer /
+  Results cards and a Real-Time Estimator band with its state from `/api/estimator`), `/record` recorder, `/viewer/` session
+  viewer (with every recording listed at the bottom, `#recordings`, each with its checks and next
+  step; `?annotate=1` on a viewer link starts annotating), `/results` every annotated recording scored with
   every estimator side by side (`results.html` + `results.js`, data from `/api/view/compare` →
-  `viewer/metrics.compare_session`). Keep it one server; `eyegaze view` is only a
-  read-only copy of the viewer for other folders (no `/results`).
+  `viewer/metrics.compare_session`), `/estimator` the Real-Time Estimator (a page of this app, same
+  port and nav, not a separate process). Keep it one server; `eyegaze view` is only a
+  read-only copy of the viewer for other folders (no `/results`). Browser caching is set in one
+  place, `viewer/api.py: cache_policy` (fonts a week; pages, JS and CSS re-checked on every load so
+  edits show at once; API answers never stored). At start-up the app scores every recording for
+  Results in a background thread, so the first visit doesn't wait.
 - **1 Data collection:** `src/eyegaze/collect/` — recorder. `server.py` (FastAPI + one WebSocket per session),
   `writer.py` (session folder writer, `finalize_session`), `protocol.py` (YAML → seeded
   schedule), `protocols/*.yaml` (built-ins), `devices.py`, `assets.py` (pinned MediaPipe
   version), `simulate.py`, `jobs.py` (the viewer's Annotate button: `annotate` + BlazeGaze for one
   session in a background thread, `POST /api/process/<id>` / `GET /api/process`; one job at a time,
-  refused during a recording), `static/` (vanilla JS ES modules, **no build step**:
-  `css/app.css` (the one design system for every page, viewer included), `fonts/` (Atkinson
-  Hyperlegible Next + Mono, OFL, self-hosted), `home.html` + `home.js` home page, `record.html` + `main.js` recorder flow, `head.js`
+  refused during a recording), `estimator.py` (the Real-Time Estimator's `GET /api/estimator` status
+  and calibration plan (the adult protocol's calibration block) and `WS /api/estimator/stream`: the
+  page sends JPEG frames, the server runs `models/blazegaze/live.py` on them and saves nothing;
+  refused during a recording; needs torch), `static/` (vanilla JS ES modules, **no build step**:
+  `css/app.css` (the one design system for every page, viewer included; one colour per step:
+  `step-record` / `step-viewer` / `step-results` on a page's `<body>` or on a button that leads to that step; `step-estimator`, navy, for the Real-Time Estimator), `fonts/` (Baloo 2 headings +
+  Nunito text, OFL, self-hosted), `favicon.svg` (shared by every page), `home.html` + `home.js` home page (`eye.js`: the drawing's eye follows the cursor; `dots.js`: soft dots drift behind the page), `record.html` + `main.js` recorder flow, `precheck.js`
+  (the Camera and Face check steps, shared by the recorder and the estimator; both pages carry the
+  same markup for them, pinned by `tests/test_estimator.py`), `estimator.html` + `estimator.js`
+  (camera and face check → 9 calibration dots → live dot; the last calibration is kept in the
+  browser's storage and, when made on the same screen, offered first to go straight to live; the
+  browser owns the camera and stops it when the page finishes, is hidden or is left), `head.js`
   head-position guard (reference after the first card, re-check after each card/pause), `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
   `audio.js`, `api.js`, `encoder.worker.js`).
   Also stage 1: `src/eyegaze/preprocess/` — `labels.py` (labels from stimulus log), `face.py`
@@ -96,7 +110,9 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   angles, screen↔camera, intrinsics, Zhang-2018 normalization. `src/eyegaze/models/` —
   `adapters/` (`landmark_ridge` baseline, `blazegaze` pretrained CNN, `geometry_check` /
   `noisy_oracle` diagnostics), `blazegaze/` (TF.js weights reader, the authors' preprocessing in
-  `geometry.py`, PyTorch encoder `net.py`, NumPy head + calibration `head.py`, `features.py`),
+  `geometry.py`, PyTorch encoder `net.py`, NumPy head + calibration `head.py`, `features.py`,
+  `live.py` (the Real-Time Estimator's engine: the same per-frame code on live frames, calibration
+  chosen among none / offset / affine by leaving one dot out, One Euro smoothing)),
   `image_runner.py`. `data/` (session loader, splits), `hardware.py`, `config.py`, `registry.py`,
   `manifest.py`.
 - `src/eyegaze/viewer/` — read-only session viewer: `api.py` (FastAPI router, mounted in
@@ -106,17 +122,16 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   columns plus a session summary, incl. the 3 × 3 tile version of the direction metric; never
   re-implement a metric here), `quickgaze.py`
   (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
-  `viewer.js`, `plots.js`; `viewer.css` is layout only on top of `app.css`; player, then tabs
-  Scores / Plots / Frame details / Event log — plots and frame values render only while their tab is shown).
-- `realtime/` — the live demo in its own environment (TensorFlow, patched WebEyeTrack, plus
-  `eyegaze` as an editable dependency): workstream B's live webcam BlazeGaze tracker, and
-  `live_session.py`, the project's three parts in order: (1) plays the `adult_standard` protocol
-  and records it with `SessionWriter` into `data/raw/`; (2) plays the recording back through
-  BlazeGaze, fitted on its calibration block only; (3) scores it live with `evaluation/metrics/`
-  (`target_trace`, `spatial_measures`, `direction_measures`). Not part of the pipeline; see
-  `realtime/README.md`.
-  `demo.py` (repo root, standard library only) starts the app and the live demo together; the
-  app's nav and home page link to it at http://127.0.0.1:8770/.
+  `viewer.js`, `plots.js`, `names.js` (plain names for blocks, phases, per-frame columns and events;
+  the raw names stay in tooltips and still match the filter); `viewer.css` is layout only on top of `app.css`; player, then tabs
+  Scores / Plots / Frame details / Event log — plots and frame values render only while their tab is shown — then All
+  recordings, whose Open / Annotate switch recordings in place).
+- `realtime/` — workstream B's standalone live gaze tracker in its own environment (TensorFlow,
+  patched WebEyeTrack; it doesn't import `eyegaze`). Camera check →
+  9-dot calibration (six methods, the best by leaving one dot out at a time) → live tracking,
+  with a per-frame CSV in `realtime/runs/`. It records nothing for the dataset (Record / Viewer /
+  Results do that). Not part of the pipeline or the app (the app's Real-Time Estimator is its
+  own code); run it from `realtime/` at http://127.0.0.1:8770/, see `realtime/README.md`.
 - Docs: `docs/user_guide.md`, `docs/metric_spec.md`, `docs/model_adapter.md`,
   `docs/pipeline_needs_from_data.md`.
 - `data/` (gitignored): `raw/<session>/`, `derived/<session>/`, `devices/`, `exports/`, `_cache/`. `runs/` (gitignored) holds pipeline runs and `runs/_cache/`.
@@ -169,8 +184,8 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   except in `hardware.py`/`manifest.py`. OS branching lives only in `hardware.py`. Torch
   device via `eyegaze.hardware.select_device()` (cuda > mps > cpu, `$EYEGAZE_DEVICE`).
 - **Dependencies**: use `opencv-contrib-python` only (mediapipe needs it; a second OpenCV
-  package breaks `cv2`). torch stays in the optional `train` extra (only `eyegaze blazegaze` needs
-  it; scoring BlazeGaze runs in NumPy). BlazeGaze weights are pinned by commit + SHA-256 in
+  package breaks `cv2`). torch stays in the optional `train` extra (only `eyegaze blazegaze` and the
+  Real-Time Estimator need it; scoring BlazeGaze runs in NumPy). BlazeGaze weights are pinned by commit + SHA-256 in
   `collect/assets.py` (`MODEL_ASSETS`) and live in `data/_cache`. `models/blazegaze/geometry.py`
   is the WebEyeTrack authors' preprocessing (MIT) — don't "fix" it: the weights depend on it. Browser JS loads MediaPipe
   only via `/vendor/...` (pinned in `collect/assets.py`), never straight from a CDN.

@@ -16,17 +16,18 @@ Needs [uv](https://docs.astral.sh/uv/) and Google Chrome.
 uv sync                          # creates .venv with Python 3.12 and all dependencies
 uv run eyegaze doctor            # checks OS, hardware, browser, disk, assets
 uv run eyegaze fetch-assets      # face tracker for offline use (once)
-uv run eyegaze                   # opens the app at http://localhost:8765: Record, Viewer or Results
+uv run eyegaze                   # opens the app at http://localhost:8765: Record, Viewer, Results or Real-Time Estimator
 ```
 
-**Live demo** (the three parts one after the other, on whoever sits at the webcam: 1 record a
-session, 2 play it back through the model, 3 score it live): set up
-`realtime/` once (see [realtime/README.md](realtime/README.md)), then `python demo.py`. It starts
-this app and the live demo together and opens the live demo; its recordings appear here too.
+**Real-Time Estimator** (the gaze model live on whoever sits at the webcam): a page of the app,
+with Record's camera and face check, then 9 dots to calibrate, then a dot follows your eyes. It
+runs the same BlazeGaze as the Viewer and Results, so it needs `uv sync --extra train` (PyTorch).
+The camera is on only while that page uses it. No video is saved; the last calibration is kept in
+the browser, so next time you can skip straight to the live estimate. Recordings come from **Record**.
 
 Everything runs from that one home page: **Record** a session, open any recording in the **Viewer** frame by
 frame with its metrics (per frame on the image, and for the whole session), compare the gaze
-estimates side by side on every recording (**Results**), and see every recording with its checks. Record the 30-second `quick_check` protocol
+estimates side by side on every recording (**Results**). The Viewer also lists every recording with its checks. Record the 30-second `quick_check` protocol
 first, then a real session (`adult_standard` ~1 min or `child_friendly` ~30 s, each in one
 go). Read [the recording guide](docs/dataset/collection_guide.md) before recording anyone.
 
@@ -76,8 +77,7 @@ src/eyegaze/
     geometry/     angles, screen↔camera, intrinsics, gaze normalization
     data/         session loader, participant splits, public dataset loaders            [A/C]
     hardware.py   OS / accelerator abstraction (cuda > mps > cpu)
-realtime/       live demo: record (protocol) -> BlazeGaze on the playback -> live metrics, own env   [B]
-demo.py         starts the app and the live demo together (python demo.py)
+realtime/       standalone live gaze tracker (TensorFlow, own env), not part of the app      [B]
 configs/        protocols, metric spec, experiments (see configs/README.md)
 docs/           plan, data contract, dataset guides, hardware notes
 examples/       session_example — a tiny simulated session in the contract format

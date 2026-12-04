@@ -8,6 +8,7 @@ import gzip
 import json
 import math
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -160,7 +161,7 @@ def build_timeline(root: Path, derived: Path, settings: MeasureSettings | None =
             "columns": list(df.columns), "data": to_columns(df)}
 
 
-def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
+def make_router(paths: Paths, roots: list[Path]) -> tuple[APIRouter, Callable[[], dict[str, Any]]]:
     index = SessionIndex(roots)
     cache: dict[str, tuple[tuple, bytes]] = {}
     compare_cache: dict[str, tuple[tuple, dict[str, Any]]] = {}
@@ -195,9 +196,15 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
             })
         return rows
 
+    compare_lock = threading.Lock()
+
     @router.get("/compare")
     def compare() -> dict[str, Any]:
         """Every annotated session scored with every estimator (the Results page)."""
+        with compare_lock:  # one pass at a time: a visit during the start-up warm-up waits for it
+            return _compare()
+
+    def _compare() -> dict[str, Any]:
         settings = read_settings(settings_file)
         rows = []
         for sid, root in sorted(index.scan().items(), key=lambda kv: kv[1].stat().st_mtime, reverse=True):
@@ -210,7 +217,7 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
                                    "protocol": meta["protocol"]["name"], "created_at": meta["created_at"],
                                    "status": meta["status"], "results": None, "reason": ""}
             if not (derived / "labels.parquet").is_file():
-                row["reason"] = "not annotated yet: run `uv run eyegaze annotate`"
+                row["reason"] = "not annotated yet"
             else:
                 key = stamp(root, derived)
                 if sid not in compare_cache or compare_cache[sid][0] != key:
@@ -308,21 +315,49 @@ def make_router(paths: Paths, roots: list[Path]) -> APIRouter:
         points = [None if not np.isfinite(f).all() else np.round(f, 5).tolist() for f in chunk]
         return {"start": start, "index": EYE_POINTS, "points": points}
 
-    return router
+    return router, compare
 
 
-def mount_viewer(app: FastAPI, paths: Paths, roots: list[Path] | None = None) -> None:
-    app.include_router(make_router(paths, roots or [paths.raw]))
+def mount_viewer(app: FastAPI, paths: Paths, roots: list[Path] | None = None) -> Callable[[], Any]:
+    """Adds the viewer's pages and API; returns the Results computation, so an app can run it once
+    at start-up to fill its cache."""
+    router, compare = make_router(paths, roots or [paths.raw])
+    app.include_router(router)
     app.mount("/viewer/static", StaticFiles(directory=STATIC_DIR), name="viewer-static")
 
     @app.get("/viewer", include_in_schema=False)
     @app.get("/viewer/", include_in_schema=False)
     def viewer_index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+        return FileResponse(STATIC_DIR / "index.html")
+
+    return compare
+
+
+def cache_policy(app: FastAPI) -> None:
+    """How long the browser keeps each answer. Fonts and the icon rarely change: a week. Pages,
+    scripts and styles (no build step, so no hashed file names) are checked again on every load:
+    an unchanged file comes back as a short "not modified" and the browser keeps its compiled copy,
+    while an edit shows on the next reload. API answers are never stored, except /api/view's frames
+    and the pinned /vendor files, which set their own."""
+
+    @app.middleware("http")
+    async def set_cache_control(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith(("/vendor/", "/api/view/")):
+            return response
+        if path.startswith("/static/fonts/") or path == "/static/favicon.svg":
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        elif path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_viewer_app(paths: Paths, roots: list[Path] | None = None) -> FastAPI:
     app = FastAPI(title="eyegaze viewer")
+    cache_policy(app)
     mount_viewer(app, paths, roots)
     # The app's shared stylesheet and fonts (the viewer page links /static/css/app.css).
     app.mount("/static", StaticFiles(directory=Path(__file__).parents[1] / "collect" / "static"), name="static")

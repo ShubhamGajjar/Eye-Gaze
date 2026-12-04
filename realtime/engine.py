@@ -1,6 +1,6 @@
-"""The live demo's engine behind the browser UI: camera thread, face-check hints, and the
-project's three parts in order (see live_session.py): record a session, play it back through
-BlazeGaze, score it. Afterwards the fitted model can also run live on the webcam.
+"""The engine of the live gaze tracker: camera thread, BlazeGaze on every frame, face-check
+hints, the 9-point calibration, live tracking with per-frame CSV logging, and the latest state.
+Nothing is recorded for the dataset; that is the eyegaze app's Record step.
 
 All state changes happen on the engine thread; the web server only sends commands and reads
 snapshots, so there are no races on the tracker.
@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import platform
 import queue
-import secrets
 import threading
 import time
 import traceback
@@ -29,17 +28,13 @@ from webeyetrack.constants import (
     RIGHTMOST_LANDMARK,
 )
 
-from gazert import MODEL_NAME, GazeCsvWriter, GazeSample, GazeTracker, Screen, Smoother, apply_map
-from live_session import NOTES, LiveSession
+from gazert import MODEL_NAME, GazeCsvWriter, GazeSample, GazeTracker, Screen, Smoother
 
-MIN_CALIB_DOTS = 5  # calibration dots with the face found that part 2 needs
-
-# Plain names for the live session's levels (eyegaze's adult_standard blocks).
-LEVELS = {"sync_start": "Starting", "calibration_9pt": "Level 1 of 5 · big dots on a grid",
-          "random_points": "Level 2 of 5 · dots anywhere", "saccades": "Level 3 of 5 · quick jumps",
-          "small_edge_points": "Level 4 of 5 · small dots at the edges",
-          "head_motion": "Level 5 of 5 · move your head, eyes on the dot",
-          "validation_5pt": "Final check", "sync_end": "Finishing"}
+# Same layout and timing as eyegaze's adult protocol: the 9-point calibration grid. Accuracy is
+# measured on these dots too, each one left out of the fit in turn (GazeTracker.calibrate).
+GRID = np.array([(x, y) for y in (0.06, 0.5, 0.94) for x in (0.06, 0.5, 0.94)])
+SHRINK_MS, SETTLE_MS, DWELL_MS = 400, 500, 1800
+MIN_CALIB_DOTS = 5  # dots with the face found that a calibration needs
 
 # Face-check bounds: face width as a fraction of the image width. Loose on purpose; the
 # camera's field of view is unknown, so these only catch "far too far / far too close".
@@ -159,10 +154,8 @@ def annotate(frame: np.ndarray, sample: GazeSample | None, width: int = 640) -> 
 
 
 class Engine:
-    def __init__(self, camera: Camera, screen_cm: tuple[float, float], out_dir: Path,
-                 raw_dir: Path | None = None, repo: Path | None = None):
+    def __init__(self, camera: Camera, screen_cm: tuple[float, float], out_dir: Path):
         self.cam, self.out_dir = camera, Path(out_dir)
-        self.raw_dir, self.repo = raw_dir, repo  # eyegaze's data/raw and repo root, for the recordings
         self.screen = Screen(1920, 1080, *screen_cm)  # px replaced by the browser's full-screen size
         self.tracker = GazeTracker(self.screen)
         self._cmds: queue.Queue[dict] = queue.Queue()
@@ -171,24 +164,18 @@ class Engine:
         self.frame: np.ndarray | None = None
         self.sample: GazeSample | None = None
 
-        # Part 1: check | record | saving | recorded. Parts 2 and 3: replay | fitting | scoring |
-        # results. Then optionally the model live on the webcam: track | done.
-        self.state = "check"
+        self.state = "check"  # check | calib | calibrated | track | done
         self.calibrated = False
         self.calib_result: dict | None = None
         self.message: str | None = None
         self.summary: dict | None = None
-        self.recording: dict | None = None  # part 1's result
-        self.results: dict | None = None  # parts 2 and 3's result
+        self._point_i, self._point_t0, self._per_point = 0, 0.0, []
         self._writer: GazeCsvWriter | None = None
         self._rec: dict = {}
         self._smoother = Smoother(self.screen)
         self._fps, self._last_t, self._gray_since = 0.0, None, None
         self._last_frame_wall = time.perf_counter()
         self._open_eyes: list[bool] = []
-        self._live: LiveSession | None = None
-        self._live_aborted = False
-        self._replay: dict | None = None
 
         self._running = True
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -209,8 +196,6 @@ class Engine:
         self._running = False
         self._thread.join(timeout=3)
         self._stop_recording()
-        if self._live is not None and self.state in ("record", "saving"):  # quitting mid-recording: keep it
-            self._live.finish_recording(aborted=True)
         self.cam.close()
         self.tracker.close()
 
@@ -222,28 +207,14 @@ class Engine:
                 seq = self._step(seq)
             except Exception as e:  # noqa: BLE001 - keep the tracker alive and tell the page
                 traceback.print_exc()
-                error = f"{type(e).__name__}: {e}"
-                if self.state == "record":  # save what was recorded so far
-                    self._live_aborted, self.state = True, "saving"
-                elif self.state == "saving":  # saving itself failed: give up on this recording
-                    self._live, self.recording, self.state = None, {"error": error}, "recorded"
-                elif self.state in ("replay", "fitting"):
-                    self._replay, self.state = None, "recorded"
-                elif self.state == "scoring":
-                    self.results, self.state = {"error": error}, "results"
-                self.message = f"Internal error: {error}"
+                if self.state in ("calib", "computing"):
+                    self.state = "calibrated" if self.calibrated else "check"
+                self.message = f"Internal error: {type(e).__name__}: {e}"
 
     def _step(self, seq: int) -> int:
         self._handle_commands()
-        if self.state == "saving":
-            self._finish_recording()
-        elif self.state == "fitting":
-            self._fit()
-        elif self.state == "scoring":
-            self._finish_scoring()
-        if self.state == "replay":  # part 2 reads the recording, not the camera
-            self._replay_step()
-            return seq
+        if self.state == "computing":
+            self._complete_calibration()
         got = self.cam.next(seq, timeout=0.5)
         if got is None:
             if time.perf_counter() - self._last_frame_wall > NO_VIDEO_S:
@@ -268,9 +239,9 @@ class Engine:
         self._last_t = t_ms
         raw = sample.norm if sample.status == "ok" else None
 
+        if self.state == "calib":
+            self._calibration_step(sample)
         smooth = self._smoother.step(raw, t_ms / 1000)
-        if self.state == "record" and self._live.on_frame(frame, t_ms, sample) is None:
-            self.state = "saving"  # published first, so the page can say so; see _step
         if self.state == "track":
             self._writer.write(self._rec["frames"], t_ms, sample.status, raw, smoothed=False)
             self._writer.write(self._rec["frames"], t_ms, sample.status, smooth, smoothed=True)
@@ -278,24 +249,12 @@ class Engine:
             self._rec["last_t"] = t_ms
             self._rec["status"][sample.status] = self._rec["status"].get(sample.status, 0) + 1
 
-        self._publish(frame, sample, self._snapshot(frame, sample, raw, smooth, proc_ms, dropped))
-        return new_seq
-
-    def _publish(self, frame, sample, snap: dict) -> None:
+        snap = self._snapshot(frame, sample, raw, smooth, proc_ms, dropped)
         with self._cond:
             self.frame, self.sample, self.snapshot = frame, sample, snap
             self.seq += 1
             self._cond.notify_all()
-
-    def _republish(self) -> None:
-        """A state change without a new frame (the fit, the final scores): tell the page first."""
-        self._publish(self.frame, self.sample, {**self.snapshot, **self._parts(),
-                                                "state": self.state, "message": self.message})
-
-    def _set_screen(self, cmd: dict) -> None:
-        if cmd.get("width_css") and cmd.get("height_css"):
-            self.screen = Screen(int(cmd["width_css"]), int(cmd["height_css"]),
-                                 self.screen.width_cm, self.screen.height_cm)
+        return new_seq
 
     def _handle_commands(self) -> None:
         while True:
@@ -305,157 +264,72 @@ class Engine:
                 return
             action = cmd.get("action")
             self.message = None
-            if action == "record" and self.state in ("check", "recorded", "results", "done"):
-                self._start_record(cmd)
-            elif action == "stop_record" and self.state == "record":
-                self._live_aborted, self.state = True, "saving"
-            elif action == "predict" and self.state in ("recorded", "results") and self._live is not None:
-                self._start_replay()
-            elif action == "stop_predict" and self.state == "replay":
-                self._replay, self.state = None, "recorded"
-            elif action == "track" and self.state in ("results", "done") and self.calibrated:
-                self._set_screen(cmd)
+            if action == "calibrate" and self.state in ("check", "calibrated", "done"):
+                if cmd.get("width_css") and cmd.get("height_css"):
+                    self.screen = Screen(int(cmd["width_css"]), int(cmd["height_css"]),
+                                         self.screen.width_cm, self.screen.height_cm)
+                self.state, self._point_i, self._point_t0 = "calib", 0, self.cam.now_ms()
+                self._per_point = [[] for _ in GRID]
+            elif action == "cancel" and self.state == "calib":
+                self.state = "calibrated" if self.calibrated else "check"
+            elif action == "track" and self.state in ("calibrated", "done") and self.calibrated:
+                if cmd.get("width_css") and cmd.get("height_css"):
+                    self.screen = Screen(int(cmd["width_css"]), int(cmd["height_css"]),
+                                         self.screen.width_cm, self.screen.height_cm)
                 self._start_recording()
             elif action == "stop" and self.state == "track":
                 self.summary = self._stop_recording()
                 self.state = "done"
-            elif action == "results" and self.state == "done" and self.results is not None:
-                self.state = "results"
-            elif action == "reset" and self.state in ("recorded", "results", "done"):
+            elif action == "reset" and self.state != "track":
                 self.state = "check"
 
-    # -- part 1: data collection ---------------------------------------------------------
-    def _start_record(self, cmd: dict) -> None:
-        if self.raw_dir is None or self.repo is None:
-            self.message = "Recording needs the eyegaze data folder (start the tracker with app.py)."
+    def _calibration_step(self, sample: GazeSample) -> None:
+        e = self.cam.now_ms() - self._point_t0
+        if e >= SETTLE_MS and sample.status == "ok":
+            self._per_point[self._point_i].append(sample)
+        if e < DWELL_MS:
             return
-        self._set_screen(cmd)
-        size = (int(self.frame.shape[1]), int(self.frame.shape[0])) if self.frame is not None else (1280, 720)
-        self._live = LiveSession(self.raw_dir, self.repo, self.screen, size,
-                                 participant_id=f"DEMO-{secrets.token_hex(2).upper()}",
-                                 model_note=f"{NOTES} Gaze model: BlazeGaze live.")
-        self._live_aborted, self.recording, self.results, self._replay = False, None, None, None
-        self.state = "record"
+        self._point_i, self._point_t0 = self._point_i + 1, self.cam.now_ms()
+        if self._point_i == len(GRID):
+            self.state = "computing"  # published first, so the page can say so; see _step
 
-    def _finish_recording(self) -> None:
-        self.recording = self._live.finish_recording(aborted=self._live_aborted)
-        for b in self.recording["blocks"]:
-            b["level"] = LEVELS.get(b["name"], b["name"].replace("_", " "))
-        self.state = "recorded"
+    def _complete_calibration(self) -> None:
+        result = self._finish_calibration()
+        if result is None:
+            self.state = "calibrated" if self.calibrated else "check"
+            self.message = ("Calibration failed: your face was not tracked on enough dots. "
+                            "Check the lighting and try again.")
+        else:
+            self.calibrated, self.calib_result, self.state = True, result, "calibrated"
+            self._smoother = Smoother(self.screen)
 
-    # -- part 2: the model on the recording, part 3: its scores ----------------------------
-    def _start_replay(self) -> None:
-        live = self._live
-        if not self.recording or self.recording.get("calibration_dots", 0) < MIN_CALIB_DOTS:
-            self.message = "Your face wasn't found on enough of the first dots. Record again."
-            return
-        live.preds.clear()
-        live.metrics = {}
-        self.tracker.reset()
-        self.calibrated, self.calib_result, self.results = False, None, None
-        rows = live.labels
-        calib_total = len({r["trial"] for r in rows if r["block_role"] == "calibration"
-                           and not np.isnan(r["target_x_px"])})
-        self._replay = {
-            "i": 0, "n": len(rows), "t_first": rows[0]["t_ms"], "t_last": rows[-1]["t_ms"],
-            "wall0": time.perf_counter(),
-            # the landmarker follows the face over time, so its timestamps must keep increasing
-            "offset": self.cam.now_ms() - rows[0]["t_ms"],
-            "fitted": False, "dots": {}, "calib_frames": [], "calib_total": calib_total,
-            "calib_used": 0, "proc_ms": 0.0,
-        }
-        self._smoother = Smoother(live.screen)
-        self.state = "replay"
-
-    def _replay_step(self) -> None:
-        """Play the recording back through the model at the speed it was recorded."""
-        r, live = self._replay, self._live
-        if r["i"] >= r["n"]:
-            self.state = "scoring"
-            self._republish()
-            return
-        row = live.labels[r["i"]]
-        delay = r["wall0"] + (row["t_ms"] - r["t_first"]) / 1000 - time.perf_counter()
-        if delay > 0:
-            time.sleep(min(delay, 0.05))  # short sleeps keep commands responsive
-            return
-        calib_block = row["block_role"] == "calibration"
-        if not calib_block and not r["fitted"] and r["dots"]:
-            self.state = "fitting"  # level 1 is over: fit, then predict this frame
-            self._republish()
-            return
-        r["i"] += 1
-        frame = cv2.imread(str(live.frame_path(row["frame_idx"])))
-        if frame is None:  # dropped while recording (disk too slow)
-            live.add_prediction(row["t_ms"], "no_frame", None, score=r["fitted"])
-            return
-        t = time.perf_counter()
-        sample = self.tracker.process(frame, row["t_ms"] + r["offset"])
-        proc_ms = (time.perf_counter() - t) * 1000
-        r["proc_ms"] = 0.9 * r["proc_ms"] + 0.1 * proc_ms if r["proc_ms"] else proc_ms
-        raw = sample.norm if sample.status == "ok" else None
-        if calib_block and sample.status == "ok":
-            r["calib_frames"].append((row["frame_idx"], sample.result))
-            if row["label_valid_face"]:
-                W, H = live.screen.width_px, live.screen.height_px
-                target = np.array([row["target_x_px"] / W - 0.5, row["target_y_px"] / H - 0.5])
-                r["dots"].setdefault(row["trial"], []).append((sample, target))
-        live.add_prediction(row["t_ms"], sample.status, raw, score=r["fitted"])
-        smooth = self._smoother.step(raw, row["t_ms"] / 1000)
-        self._publish(frame, sample, self._snapshot(frame, sample, raw, smooth, proc_ms, 0))
-
-    def _fit(self) -> None:
-        """Fit the model to the person on level 1's dots, as eyegaze's own per-person calibration
-        does: the adaptation gets one sample per dot, the one closest to that dot's mean
-        prediction (as in the upstream demo), so a blink or a glance is not picked; the
-        corrections get every second settled frame (neighbours are near duplicates)."""
-        r, live = self._replay, self._live
+    def _finish_calibration(self) -> dict | None:
+        counts = [len(s) for s in self._per_point]
         adapt, calib = ([], [], []), ([], [], [])
-        for dot, items in r["dots"].items():
-            for s, target in items[::2]:
-                calib[0].append(s.result), calib[1].append(target), calib[2].append(dot)
-            preds = np.array([s.norm for s, _ in items])
+        for i, (target, samples) in enumerate(zip(GRID, self._per_point, strict=True)):
+            if not samples:
+                continue
+            t = target - 0.5  # [0, 1] screen fraction → centred norm
+            for s in samples[::2]:  # every second frame: neighbours are near duplicates, and it halves the wait
+                calib[0].append(s.result), calib[1].append(t), calib[2].append(i)
+            # The adaptation gets one sample per dot: the one closest to that dot's mean
+            # prediction (as in the upstream demo), so a blink or a glance is not picked.
+            preds = np.array([s.norm for s in samples])
             best = int(np.argmin(np.linalg.norm(preds - preds.mean(axis=0), axis=1)))
-            adapt[0].append(items[best][0].result), adapt[1].append(items[best][1]), adapt[2].append(dot)
-        if len(r["dots"]) < MIN_CALIB_DOTS:
-            self._replay, self.state = None, "recorded"
-            self.message = (f"The model found your face on only {len(r['dots'])} of the first dots. "
-                            "Record again with light in front of you.")
-            return
-        t = time.perf_counter()
+            adapt[0].append(samples[best].result), adapt[1].append(t), adapt[2].append(i)
+        if len(adapt[2]) < MIN_CALIB_DOTS:
+            return None
         result = self.tracker.calibrate(adapt, calib)
-        # Level 1 again with the fitted model, so its frames carry the fitted predictions too
-        # (the metrics report them apart, as the in-sample fit).
-        if r["calib_frames"]:
-            idx = [i for i, _ in r["calib_frames"]]
-            p = apply_map(self.tracker.correction,
-                          self.tracker.head(self.tracker.features([res for _, res in r["calib_frames"]])))
-            for i, norm in zip(idx, p, strict=True):
-                live.set_prediction(i, norm)
-        self.calib_result = {
-            "model_name": MODEL_NAME, "screen": live.screen.__dict__, **result,
-            "dots_used": len(r["dots"]), "dots_total": r["calib_total"],
-            "samples_per_dot": [len(v) for v in r["dots"].values()],
-            "fit_seconds": round(time.perf_counter() - t, 1),
-            "fit_on": "the recording's calibration block (level 1) only",
-            "note": ("heldout_error_cm: mean over the calibration dots of the median distance between "
-                     "the dot and the estimate of a fit made without that dot; the method with the lowest "
-                     "value was chosen and refitted on all dots"),
+        return {
+            "model_name": MODEL_NAME, "screen": self.screen.__dict__, **result,
+            "samples_per_dot": counts,
+            "dots": GRID.tolist(),
+            "note": ("heldout_error_cm: mean over the dots of the median distance between the dot and the "
+                     "estimate of a fit made without that dot; the method with the lowest value was chosen "
+                     "and refitted on all dots"),
             "calibrated_at": datetime.now().isoformat(timespec="seconds"),
         }
-        self.calibrated = True
-        r.update(fitted=True, calib_used=len(r["dots"]), dots={}, calib_frames=[])
-        row = live.labels[r["i"]]
-        r["wall0"] = time.perf_counter() - (row["t_ms"] - r["t_first"]) / 1000  # carry on from here
-        self._smoother = Smoother(live.screen)
-        self.state = "replay"
 
-    def _finish_scoring(self) -> None:
-        self.results = {**self._live.finish_scoring(self.calib_result), "proc_ms": round(self._replay["proc_ms"], 1)}
-        self._replay = None
-        self.state = "results"
-
-    # -- the model live on the webcam (after the results) -------------------------------
     def _start_recording(self) -> None:
         video_id = f"live_{datetime.now():%Y%m%d-%H%M%S}"
         run_dir = self.out_dir / video_id
@@ -484,7 +358,6 @@ class Engine:
                       f"{self.screen.width_cm:.1f} x {self.screen.height_cm:.1f} cm",
         }
 
-    # -- what the page draws -----------------------------------------------------------
     def _publish_no_video(self) -> None:
         """Tell the page the camera sends nothing, instead of leaving it on "Starting"."""
         checks = {"face": False, "eyes_open": False, "size": None, "size_ok": False, "centred": False,
@@ -494,14 +367,18 @@ class Engine:
             "fps": 0.0, "proc_ms": 0.0, "dropped": 0, "timings": {}, "checks": checks,
             "hint": CAMERA_OFF_HINT, "ready": False, "camera": {"width": 0, "height": 0},
             "screen_cm": [round(self.screen.width_cm, 1), round(self.screen.height_cm, 1)],
-            "message": self.message, "model": MODEL_NAME, **self._parts(),
+            "calibrated": self.calibrated, "calib_result": self.calib_result,
+            "message": self.message, "summary": self.summary, "model": MODEL_NAME,
         }
-        self._publish(None, None, snap)
+        with self._cond:
+            self.frame, self.sample, self.snapshot = None, None, snap
+            self.seq += 1
+            self._cond.notify_all()
 
     def _snapshot(self, frame, sample: GazeSample, raw, smooth, proc_ms, dropped) -> dict:
         checks, hint = self._face_check(frame, sample)
         d = sample.durations_ms
-        return {
+        snap = {
             "state": self.state, "status": sample.status,
             "gaze": None if raw is None else [float(raw[0]), float(raw[1])],
             "gaze_smooth": None if smooth is None else [float(smooth[0]), float(smooth[1])],
@@ -510,56 +387,19 @@ class Engine:
             "checks": checks, "hint": hint, "ready": checks["face"],
             "camera": {"width": int(frame.shape[1]), "height": int(frame.shape[0])},
             "screen_cm": [round(self.screen.width_cm, 1), round(self.screen.height_cm, 1)],
-            "message": self.message, "model": MODEL_NAME, **self._parts(),
+            "calibrated": self.calibrated, "calib_result": self.calib_result,
+            "message": self.message, "summary": self.summary, "model": MODEL_NAME,
         }
-
-    def _parts(self) -> dict:
-        d = {"calibrated": self.calibrated, "calib_result": self.calib_result, "summary": self.summary,
-             "recording": self.recording, "results": self.results}
-        if self.state == "record" and self._live is not None:
-            d["record"] = self._record_view(self._live)
-        if self.state in ("replay", "fitting", "scoring") and self._replay is not None:
-            d["replay"] = self._replay_view()
+        if self.state == "calib":
+            i = min(self._point_i, len(GRID) - 1)
+            snap["calib"] = {"index": i, "total": len(GRID), "target": GRID[i].tolist(),
+                             "elapsed_ms": round(self.cam.now_ms() - self._point_t0, 1),
+                             "dwell_ms": DWELL_MS, "shrink_ms": SHRINK_MS}
         if self.state == "track":
             r = self._rec
-            d["rec"] = {"video_id": r["video_id"], "frames": r["frames"],
-                        "seconds": round(((r["last_t"] or r["first_t"]) - r["first_t"]) / 1000, 1)}
-        return d
-
-    def _record_view(self, live: LiveSession) -> dict:
-        """Part 1: the dot on screen now (as the recorder would draw it) and the recording's progress."""
-        now = self.cam.now_ms()
-        seg = live.segment_at(now)
-        rel = now - live.t0 if live.t0 is not None else 0.0
-        view = {"session_id": live.meta.session_id, "frames": live.n_frames, "seconds": round(rel / 1000, 1),
-                "progress": min(1.0, rel / live.duration_ms) if live.duration_ms else 0.0}
-        if seg is not None:
-            view.update({"index": live.timeline.index(seg), "kind": seg.kind, "phase": seg.phase,
-                         "level": LEVELS.get(seg.block_name, seg.block_name.replace("_", " ")),
-                         "target": None if seg.x is None else [seg.x, seg.y],
-                         "radius_px": (seg.radius_mm or 4.0) * live.ppm, "shrink_ms": seg.shrink_ms,
-                         "elapsed_ms": round(rel - seg.start_ms, 1), "text": seg.text})
-        return view
-
-    def _replay_view(self) -> dict:
-        """Parts 2 and 3: the recorded frame being predicted, where its dot was, and the scores."""
-        r, live = self._replay, self._live
-        row = live.labels[max(0, min(r["i"], r["n"]) - 1)]
-        W, H = live.screen.width_px, live.screen.height_px
-        has_target = not np.isnan(row["target_x_px"])
-        phase = ("fitting" if self.state == "fitting" else "scoring" if self.state == "scoring"
-                 else "predicting" if r["fitted"] else "learning")
-        return {
-            "frame": min(r["i"], r["n"]), "frames": r["n"], "phase": phase,
-            "seconds": round((row["t_ms"] - r["t_first"]) / 1000, 1),
-            "duration": round((r["t_last"] - r["t_first"]) / 1000, 1),
-            "level": LEVELS.get(row["block_name"], row["block_name"].replace("_", " ")),
-            "target": [row["target_x_px"] / W, row["target_y_px"] / H] if has_target else None,
-            "target_px": [round(row["target_x_px"]), round(row["target_y_px"])] if has_target else None,
-            "calib_dots": r["calib_used"] if r["fitted"] else len(r["dots"]), "calib_total": r["calib_total"],
-            "proc_ms": round(r["proc_ms"], 1), "metrics": live.live_metrics(),
-            "screen_px": [W, H],
-        }
+            snap["rec"] = {"video_id": r["video_id"], "frames": r["frames"],
+                           "seconds": round(((r["last_t"] or r["first_t"]) - r["first_t"]) / 1000, 1)}
+        return snap
 
     def _face_check(self, frame, sample: GazeSample) -> tuple[dict, str]:
         face = sample.result is not None
@@ -592,5 +432,5 @@ class Engine:
         elif not fps_ok:
             hint = "The camera is slow. Add light in front of you or close other apps."
         else:
-            hint = "Looks good. Click \"Start recording\" when you are ready."
+            hint = "Looks good. Click \"Next: calibrate\" when you are ready."
         return checks, hint

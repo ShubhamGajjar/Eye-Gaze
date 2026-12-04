@@ -2,11 +2,12 @@
 
 import { api, Logger, Stream } from './api.js';
 import { Sound } from './audio.js';
-import { Camera, FrameCapture, listCameras } from './camera.js';
-import { analyze, drawOverlay, evaluate, FaceTracker, focalFor, gateStep, IRIS_MM, measureLighting, summarize } from './face.js';
+import { Camera, FrameCapture } from './camera.js';
+import { analyze, evaluate, FaceTracker, focalFor, summarize } from './face.js';
 import { HeadGuard, medianPose, poseFrom } from './head.js';
 import { Player } from './player.js';
-import { $, $$, AUTO, DEV, detectOS, el, measureRefreshHz, median, params, round, sleep, store, waitFor } from './util.js';
+import { precheckSteps } from './precheck.js';
+import { $, $$, AUTO, el, measureRefreshHz, params, round, sleep, store, waitFor } from './util.js';
 
 const CARD_W_MM = 85.6;
 const CARD_H_MM = 53.98;
@@ -19,7 +20,7 @@ const video = $('#cam');
 const camera = new Camera(video);
 const sound = new Sound();
 const S = {
-  info: null, protocols: [], protocol: null, form: null, device: null, tracker: null,
+  protocols: [], protocol: null, form: null, device: null, tracker: null,
   trackerError: null, precheck: null, effectsOk: false, recording: false,
   faceLostOverrides: 0, faceLostPauseOff: false, qcTracker: null, qcSlow: 0,
 };
@@ -77,14 +78,6 @@ function makePreview() {
 
 async function init() {
   try {
-    S.info = await api('/api/info');
-    $('#version').textContent = `v${S.info.pogbench_version}`;
-    $('#data-dir').textContent = `Recordings are saved in ${S.info.data_dir}`;
-    if (S.info.missing_assets.length) {
-      $('#assets-warn').textContent = 'The face tracker downloads at the face check, so you need internet once. '
-        + 'To work offline, run `uv run eyegaze fetch-assets` first.';
-      $('#assets-warn').classList.remove('hidden');
-    }
     S.protocols = await api('/api/protocols');
   } catch (err) {
     $('#setup-error').textContent = `Can't reach the Eye-Gaze server (${err.message}). Start it with: uv run eyegaze`;
@@ -112,8 +105,7 @@ async function init() {
   onAgeGroup();
   loadRecent();
   wireDisplay();
-  wireCamera();
-  wireAlign();
+  wirePrecheck();
   $('#done-again').addEventListener('click', () => location.reload());
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('fullscreenchange', onFullscreen);
@@ -227,7 +219,7 @@ function wireDisplay() {
   $('#display-back').addEventListener('click', () => show('setup'));
   $('#display-skip').addEventListener('click', async () => {
     await saveDevice({ camera_above_mm: Number($('#cam-above').value), camera_dx_mm: Number($('#cam-dx').value) });
-    openCamera();
+    pre.openCamera();
   });
   $('#display-save').addEventListener('click', async () => {
     await saveDevice({
@@ -237,7 +229,7 @@ function wireDisplay() {
       camera_above_mm: Number($('#cam-above').value),
       camera_dx_mm: Number($('#cam-dx').value),
     });
-    openCamera();
+    pre.openCamera();
   });
 }
 
@@ -274,212 +266,23 @@ async function saveDevice(update) {
 }
 
 // ---------------------------------------------------------------------------------------
-// 3. Camera
+// 3–4. Camera and face check: precheck.js (shared with the Real-Time Estimator)
 
-const EFFECTS_BY_OS = {
-  mac: [
-    'Control Centre → Video Effects (while the camera is on): turn OFF Center Stage, Portrait, Studio Light and Reactions.',
-    'Use the built-in screen and camera; the recorder must run on the screen that holds the camera.',
-    'Plug in the charger — Low Power Mode can lower the camera frame rate.',
-  ],
-  windows: [
-    'Settings → Bluetooth & devices → Cameras → your camera: turn OFF Eye contact, Automatic framing and Background effects (Windows Studio Effects).',
-    'Quit NVIDIA Broadcast, Teams/Zoom background effects, or any virtual camera.',
-    'Plug in the charger and choose the Best performance power mode.',
-  ],
-  linux: [
-    'Make sure no virtual-camera filter (OBS, v4l2loopback) sits in front of the real camera.',
-    'Plug in the charger.',
-  ],
-  other: ['Turn off every camera effect: auto-framing, background blur, eye-contact correction, lighting correction.'],
-};
+let pre = null;
 
-function wireCamera() {
-  $('#effects-ok').addEventListener('change', (e) => {
-    S.effectsOk = e.target.checked;
-    $('#camera-next').disabled = !(S.effectsOk && camera.stream);
+function wirePrecheck() {
+  pre = precheckSteps({
+    S, video, camera, sound, show, placeVideo, saveDevice,
+    deviceId: () => S.form.device_id,
+    onCameraBack: () => openDisplay(),
+    onStart: (skipped) => beginRecording(skipped),
+    alignLead: 'The participant sits as they will during the recording. Recording can start when every line is ticked.',
+    startLabel: 'Start recording',
+    skipLabel: 'Record without face check',
+    readyHint: 'Ready! Press Start recording (or Space).',
+    keysHtml: 'Recording opens full screen. Your keys: <kbd>Space</kbd> continue, <kbd>Esc</kbd> pause, '
+      + '<kbd>N</kbd> mark "not looking" (children).',
   });
-  for (const id of ['#camera-select', '#res-select', '#fps-select']) $(id).addEventListener('change', startCamera);
-  $('#camera-back').addEventListener('click', () => openDisplay());
-  $('#camera-next').addEventListener('click', () => openAlign());
-  $('#cb-capture').addEventListener('click', async () => {
-    const blob = await camera.snapshot();
-    const r = await api(`/api/devices/${encodeURIComponent(S.form.device_id)}/calibration-images`, { method: 'POST', body: blob });
-    $('#cb-count').textContent = r.count;
-  });
-  $('#cb-run').addEventListener('click', async () => {
-    const [c, rws] = $('#cb-pattern').value.toLowerCase().split('x').map(Number);
-    try {
-      const r = await api(`/api/devices/${encodeURIComponent(S.form.device_id)}/calibrate`, {
-        method: 'POST', body: { pattern: [c, rws], square_mm: Number($('#cb-square').value) },
-      });
-      S.device = await api(`/api/devices/${encodeURIComponent(S.form.device_id)}`);
-      $('#cb-result').textContent = `fx = ${r.intrinsics.fx.toFixed(1)} px, reprojection error ${r.intrinsics.rms_px.toFixed(2)} px (${r.images_used}/${r.images} photos used).`;
-    } catch (err) {
-      $('#cb-result').textContent = err.message;
-    }
-  });
-}
-
-async function openCamera() {
-  $('#effects-list').replaceChildren(...EFFECTS_BY_OS[detectOS()].map((t) => el('li', { text: t })));
-  $('#effects-ok').checked = S.effectsOk;
-  placeVideo('#camera-slot');
-  show('camera');
-  const saved = store.get('camera', {});
-  if (saved.res) $('#res-select').value = saved.res;
-  if (saved.fps) $('#fps-select').value = saved.fps;
-  await startCamera();
-}
-
-async function startCamera() {
-  const [width, height] = $('#res-select').value.split('x').map(Number);
-  const fps = Number($('#fps-select').value);
-  const deviceId = $('#camera-select').value || store.get('camera', {}).deviceId || undefined;
-  $('#camera-error').textContent = '';
-  try {
-    let info;
-    try {
-      info = await camera.start({ deviceId, width, height, fps });
-    } catch (err) {
-      if (!deviceId || !['OverconstrainedError', 'NotFoundError'].includes(err.name)) throw err;
-      info = await camera.start({ width, height, fps }); // remembered camera is gone: use the default
-    }
-    store.set('camera', { deviceId: info.deviceId, res: $('#res-select').value, fps: String(fps) });
-    const cams = await listCameras();
-    const sel = $('#camera-select');
-    sel.replaceChildren(...cams.map((c, i) => el('option', { value: c.deviceId, text: c.label || `Camera ${i + 1}` })));
-    if (info.deviceId) sel.value = info.deviceId;
-    const effects = Object.entries(info.effects).map(([k, v]) => `${k}: ${v}`).join(', ');
-    let text = `${info.label}: ${info.width} × ${info.height} at ${info.frame_rate ? round(info.frame_rate, 1) : '?'} fps`;
-    if (info.width !== width || info.height !== height) text += ` (this camera can't do ${width} × ${height})`;
-    if (effects) text += `. Effects the browser reports: ${effects}`;
-    $('#camera-readout').textContent = text;
-  } catch (err) {
-    const os = detectOS();
-    const hint = err.name === 'NotAllowedError'
-      ? os === 'mac'
-        ? 'Camera access was blocked. System Settings → Privacy & Security → Camera → allow your browser, then reload.'
-        : 'Camera access was blocked. Allow the camera for this page (address-bar icon) and reload.'
-      : err.name === 'NotReadableError' ? 'The camera is busy — close other apps that use it (Zoom, Teams, FaceTime, Photo Booth).' : '';
-    $('#camera-error').textContent = `${err.name || 'Error'}: ${err.message}${hint ? `\n${hint}` : ''}`;
-  }
-  $('#camera-next').disabled = !(S.effectsOk && camera.stream);
-}
-
-// ---------------------------------------------------------------------------------------
-// 4. Face check
-
-const gate = { running: false, samples: [], lights: [], stableMs: 0, lastT: 0, frame: 0, last: null };
-
-function wireAlign() {
-  $('#align-back').addEventListener('click', () => {
-    gate.running = false;
-    openCamera();
-  });
-  $('#align-start').addEventListener('click', () => beginRecording(false));
-  $('#align-skip').addEventListener('click', () => beginRecording(true));
-  $('#dist-calibrate').addEventListener('click', calibrateDistance);
-  window.addEventListener('keydown', (e) => {
-    if (S.view === 'align' && e.code === 'Space' && !$('#align-start').disabled) {
-      e.preventDefault();
-      beginRecording(false);
-    }
-  });
-}
-
-async function ensureTracker() {
-  if (S.tracker || S.trackerError) return S.tracker;
-  try {
-    S.tracker = await FaceTracker.create({ numFaces: 2 });
-    // The first inference compiles GPU shaders (seconds); do it now, never mid-recording.
-    if (video.videoWidth) S.tracker.detect(video);
-  } catch (err) {
-    S.trackerError = err;
-    console.error(err);
-  }
-  return S.tracker;
-}
-
-async function openAlign() {
-  placeVideo('#align-slot');
-  show('align');
-  $('#align-error').textContent = '';
-  $('#align-hint').textContent = 'Loading face tracker…';
-  $('#align-skip').classList.toggle('hidden', !DEV);
-  const tracker = await ensureTracker();
-  if (!tracker) {
-    $('#align-hint').textContent = 'Face tracker unavailable';
-    $('#align-error').textContent = `Could not load MediaPipe (${S.trackerError?.message || 'unknown error'}). `
-      + 'Check the internet connection once, or run `eyegaze fetch-assets`. You can still record without the face check.';
-    $('#align-skip').classList.remove('hidden');
-    return;
-  }
-  Object.assign(gate, {
-    running: true, samples: [], lights: [], stableMs: 0, lastT: performance.now(), frame: 0,
-    blinkMs: 0, badMs: 0, ready: false,
-  });
-  const canvas = $('#align-overlay');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d');
-  const th = S.protocol.precheck;
-  const loop = () => {
-    if (!gate.running || S.view !== 'align') return;
-    const W = video.videoWidth;
-    const H = video.videoHeight;
-    const now = performance.now();
-    const { f } = focalFor(S.device, W, H);
-    const m = analyze(tracker.detect(video, now), W, H, f);
-    const light = m.nFaces && gate.frame++ % 6 === 0 ? measureLighting(video, m.bbox) : gate.lastLight;
-    gate.lastLight = light;
-    gate.last = m;
-    const checks = evaluate(m, light, th, S.protocol.profile);
-    const { ok, brief, failing } = gateStep(gate, checks, now - gate.lastT, th.stable_ms);
-    gate.lastT = now;
-    if (ok) {
-      gate.samples.push(m);
-      gate.lights.push(light);
-      if (gate.samples.length > 45) gate.samples.shift();
-      if (gate.lights.length > 45) gate.lights.shift();
-    }
-    const ready = gate.ready;
-    if (ready && $('#align-start').disabled) sound.unlock();
-    $('#align-start').disabled = !ready;
-    $('#align-bar').style.width = `${ready ? 100 : Math.min(100, (100 * gate.stableMs) / th.stable_ms)}%`;
-    // a passing blink is not worth a hint; anything else gets one once it lasts a moment
-    const firstBad = brief ? null : failing[0] || checks.find((c) => !c.ok);
-    $('#align-hint').textContent = ready ? 'Ready! Press Start recording (or Space).' : firstBad?.hint || 'Perfect — hold still…';
-    $('#align-checks').replaceChildren(...checks.map((c) => el('li', { class: `${c.ok ? 'ok' : 'bad'} ${c.required ? '' : 'adv'}` },
-      el('span', { text: c.label }), el('span', { class: 'v', text: c.value || '' }))));
-    canvas.width = W;
-    canvas.height = H;
-    drawOverlay(ctx, m, W, H, ok || brief);
-    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop);
-    else requestAnimationFrame(loop);
-  };
-  if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(loop);
-  else requestAnimationFrame(loop);
-}
-
-async function calibrateDistance() {
-  const W = video.videoWidth;
-  const H = video.videoHeight;
-  const vals = [];
-  $('#dist-result').textContent = 'Hold still…';
-  const t0 = performance.now();
-  while (performance.now() - t0 < 1500) {
-    if (gate.last?.nFaces) vals.push(gate.last.irisPx);
-    await sleep(50);
-  }
-  const iris = median(vals);
-  if (!iris) {
-    $('#dist-result').textContent = 'No face found — try again.';
-    return;
-  }
-  const f = (iris * 500) / IRIS_MM;
-  await saveDevice({ focal_px: { ...(S.device.focal_px || {}), [`${W}x${H}`]: f } });
-  $('#dist-result').textContent = `Saved: focal length ≈ ${f.toFixed(0)} px at ${W}×${H}.`;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -520,6 +323,7 @@ function intrinsicsFor(device, W, H) {
 
 async function beginRecording(skipped) {
   if (S.recording) return;
+  const { gate } = pre;
   gate.running = false;
   const advisory = gate.last ? evaluate(gate.last, gate.lastLight, S.protocol.precheck, S.protocol.profile).filter((c) => !c.required && !c.ok) : [];
   S.precheck = skipped
@@ -622,7 +426,7 @@ async function startRecording() {
     S.qcTracker?.close();
     S.qcTracker = null;
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-    await openAlign(); // restarts the face check (its tracker was released above)
+    await pre.openAlign(); // restarts the face check (its tracker was released above)
     $('#align-error').textContent = `Could not start the session:\n${err.message}`;
     return;
   }
@@ -713,7 +517,7 @@ async function breakCard(text, qc) {
   const box = el('div', {}, preview, status);
   overlay.show({ title: 'Break', text: text || 'Take a short break.', extra: box });
   const timer = setInterval(() => {
-    status.textContent = qc.faceOkFor(800) ? 'Face found — ready when you are.' : 'Sit back in front of the camera.';
+    status.textContent = qc.faceOkFor(800) ? 'Face found. Ready when you are.' : 'Sit back in front of the camera.';
   }, 200);
   if (AUTO) await sleep(150);
   else await new Promise((res) => {
@@ -731,7 +535,7 @@ async function breakCard(text, qc) {
 }
 
 const PAUSE_TEXT = {
-  face_lost: "We can't see your face. Sit back in front of the camera — we'll continue automatically.",
+  face_lost: "We can't see your face. Sit back in front of the camera and we'll continue automatically.",
   operator: 'Paused by the operator.',
   tab_hidden: 'The recorder was hidden (another window or tab).',
   fullscreen_exit: 'Full screen was closed.',
@@ -781,6 +585,7 @@ function pauseCard(reason, qc) {
 // 6. Summary
 
 function showDone(result) {
+  camera.stop(); // nothing uses it after the recording: light off
   show('done');
   const box = $('#done-summary');
   if (result.error) {
@@ -810,7 +615,6 @@ function showDone(result) {
     el('p', { class: 'muted', text: 'Next, annotate it: this finds the face and eyes in every frame and estimates where the person looked. It takes under a minute.' }),
     el('dl', { class: 'done-facts' }, ...facts.map(([k, value]) => el('div', {}, el('dt', { text: k }), el('dd', { text: String(value) })))),
     ...(issues.length ? [el('h2', { text: v.errors.length ? 'Problems' : 'Warnings' }), el('ul', { class: 'issues' }, ...issues)] : []),
-    el('p', { class: 'done-folder', text: `Saved in ${result.folder}` }),
   );
   $('#done-view').href = `/viewer/?session=${encodeURIComponent(result.session_id)}&annotate=1`;
 }
@@ -832,7 +636,7 @@ async function autoRun() {
   placeVideo('#camera-slot');
   show('camera');
   await camera.start({ width: 640, height: 480, fps: 30 });
-  if (!params.has('notracker')) await ensureTracker();
+  if (!params.has('notracker')) await pre.ensureTracker();
   S.trackerLoaded = !!S.tracker;
   S.precheck = { passed: false, skipped: true, warnings: ['automated test run'] };
   await startRecording();

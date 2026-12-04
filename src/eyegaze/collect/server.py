@@ -38,6 +38,7 @@ from eyegaze import __version__
 from eyegaze.checks.validate import validate_session
 from eyegaze.collect import assets
 from eyegaze.collect.devices import DeviceProfile, list_profiles, load_profile, save_profile
+from eyegaze.collect.estimator import mount_estimator
 from eyegaze.collect.jobs import JobBusy, JobRunner
 from eyegaze.collect.protocol import (
     ScreenGeom,
@@ -50,8 +51,7 @@ from eyegaze.collect.protocol import (
 from eyegaze.collect.writer import SessionWriter, app_info, finalize_session
 from eyegaze.config import Paths
 from eyegaze.contracts import AppInfo, ProtocolRef, SessionCreate, SessionMeta
-from eyegaze.hardware import platform_info
-from eyegaze.viewer.api import SessionIndex, mount_viewer
+from eyegaze.viewer.api import SessionIndex, cache_policy, mount_viewer
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_HEADER_BYTES = 4096
@@ -110,8 +110,14 @@ def create_app(paths: Paths) -> FastAPI:
             "validation": report.to_dict(),
         }
 
+    def warm_results() -> None:
+        with contextlib.suppress(Exception):  # only a head start: the first visit computes it anyway
+            score_all()
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # Score every recording for Results now, in the background, so the first visit doesn't wait.
+        threading.Thread(target=warm_results, daemon=True, name="warm-results").start()
         yield
         for sid in list(writers):  # server stopped mid-recording: keep what we have
             with contextlib.suppress(Exception):  # best effort on shutdown
@@ -119,16 +125,10 @@ def create_app(paths: Paths) -> FastAPI:
 
     app = FastAPI(title="eyegaze recorder", version=__version__, lifespan=lifespan)
 
-    @app.middleware("http")
-    async def no_store(request: Request, call_next):
-        response = await call_next(request)
-        if not request.url.path.startswith(("/vendor/", "/api/view/")):
-            response.headers["Cache-Control"] = "no-store"
-        return response
-
+    cache_policy(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     # One app: / = home page, /record = recorder, /viewer = session viewer, /results = comparison.
-    mount_viewer(app, paths)
+    score_all = mount_viewer(app, paths)
 
     @app.get("/", include_in_schema=False)
     def home() -> FileResponse:
@@ -142,17 +142,19 @@ def create_app(paths: Paths) -> FastAPI:
     def results() -> FileResponse:
         return FileResponse(STATIC_DIR / "results.html")
 
+    @app.get("/estimator", include_in_schema=False)
+    def estimator() -> FileResponse:
+        return FileResponse(STATIC_DIR / "estimator.html")
+
+    def recording() -> bool:
+        with lock:
+            return bool(writers)
+
+    mount_estimator(app, paths, recording)
+
     @app.get("/api/info")
     def info() -> dict[str, Any]:
-        plat = platform_info()
-        return {
-            "pogbench_version": __version__,
-            "server_os": f"{plat.os} {plat.os_version} ({plat.arch})",
-            "data_dir": str(paths.data),
-            "mediapipe_js_version": assets.MEDIAPIPE_JS_VERSION,
-            "missing_assets": assets.missing_assets(paths.cache),
-            "open_sessions": list(writers),
-        }
+        return {"pogbench_version": __version__, "open_sessions": list(writers)}
 
     # -- processing a recording from the viewer's Annotate button (collect/jobs.py) -----------
 

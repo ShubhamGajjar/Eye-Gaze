@@ -116,6 +116,6 @@ class JobRunner:
             out = extract_session(root, self.paths.derived, blazegaze_model_path(self.paths.cache),
                                   face_model_path(self.paths.cache), progress=progress, progress_every=PROGRESS_EVERY)
         except ValueError as exc:  # no face in any frame
-            return "skipped", str(exc)
+            return "skipped", str(exc).split(": ", 1)[-1]  # the message starts with the session id
         m = load_features(out.parent)["manifest"]
         return "done", f"estimate for {m['frames_ok']} of {m['frames']} frames"

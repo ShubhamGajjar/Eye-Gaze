@@ -3,138 +3,87 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Eye-Gaze live demo</title>
+  <title>Live gaze tracker</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Eye-Gaze live demo</div>
+    <div class="brand">Live gaze tracker <span class="muted">where you look on the screen, from your webcam</span></div>
     <ol class="steps" id="steps">
-      <li data-step="data" class="part-data"><b>Part 1</b> Data collection <span>Shubham</span></li>
-      <li data-step="model" class="part-model"><b>Part 2</b> Model prediction <span>Bhavya</span></li>
-      <li data-step="metrics" class="part-metrics"><b>Part 3</b> Metrics <span>Samuel</span></li>
+      <li data-step="check">Check camera</li>
+      <li data-step="calib">Calibrate</li>
+      <li data-step="track">Live tracking</li>
+      <li data-step="done">Results</li>
     </ol>
-    <a id="link-app" class="small" href="http://127.0.0.1:8765/" title="Recordings, viewer and results">Eye-Gaze app</a>
-    <button id="btn-quit" class="small" title="Turns the camera off">Quit</button>
+    <button id="btn-quit" class="small" title="Turns the camera off and closes the tracker">Quit</button>
   </header>
   <div id="closed" class="closed hidden">
-    <h1>The live demo is closed</h1>
-    <p class="muted">Run <code>python demo.py</code> to start it again.</p>
+    <h1>The tracker is closed</h1>
+    <p class="muted">The camera is off. Run <code>uv run python app.py</code> in <code>realtime/</code> to start it again.</p>
   </div>
 
   <main>
-    <!-- Part 1 · camera check ---------------------------------------------------------->
-    <section id="view-check" class="view part-data">
-      <div class="part-head"><span class="tag">Part 1 · Data collection</span><span class="owner">Shubham</span></div>
+    <!-- 1. Check camera --------------------------------------------------------->
+    <section id="view-check" class="view">
       <div class="two-col">
-        <div class="preview"><img id="check-video" alt="Your webcam"></div>
         <div>
-          <h1>Check your camera</h1>
+          <div class="label">Your webcam <span class="muted">· green outline = eyelids found, orange circle = iris</span></div>
+          <div class="preview"><img id="check-video" alt="Webcam with the tracked eyes"></div>
+          <div class="label">What the model looks at</div>
+          <div class="eyestrip"><img id="check-eye" alt="Eye crop given to the model"></div>
+          <p class="muted small">From this strip of both eyes and the position of your head, the model
+            (BlazeGaze, running on this laptop's CPU) estimates the point on the screen you are looking at,
+            about 30 times a second.</p>
+        </div>
+        <div>
+          <h1>Step 1 · Check your camera</h1>
+          <p class="lead">This tool shows <strong>where on the screen you are looking</strong>, using only
+            your webcam. First make sure it can see your eyes clearly.</p>
           <div id="hint" class="hint">Starting the camera…</div>
           <ul id="checks" class="checks"></ul>
           <p id="check-message" class="error" role="alert"></p>
           <div class="actions">
-            <button id="btn-record" class="primary" disabled>Start recording &rarr;</button>
+            <button id="btn-calibrate" class="primary" disabled>Next: calibrate &rarr;</button>
+            <button id="btn-skip" class="hidden">Skip to live tracking (keep the last calibration)</button>
           </div>
+          <p class="muted small">Calibration opens in full screen: you look at 9 dots, about 20 seconds.
+            Sit about an arm's length (45–65 cm) from the screen, with light in front of you.</p>
+          <div class="label">Where the model thinks you are looking right now</div>
+          <canvas id="mini" class="mini" aria-label="Live gaze on a map of the screen"></canvas>
+          <p id="mini-caption" class="muted small"></p>
+          <p id="setup-info" class="muted small readout"></p>
         </div>
-      </div>
-      <ol class="flow">
-        <li class="part-data"><span class="tag">1 · Data collection</span><p>Look at dots for a minute while the camera records you.</p></li>
-        <li class="part-model"><span class="tag">2 · Model prediction</span><p>The model replays your recording and guesses where you looked.</p></li>
-        <li class="part-metrics"><span class="tag">3 · Metrics</span><p>How close each guess was to the dot.</p></li>
-      </ol>
-    </section>
-
-    <!-- Part 1 done -------------------------------------------------------------------->
-    <section id="view-recorded" class="view part-data hidden">
-      <div class="part-head"><span class="tag">Part 1 · Data collection</span><span class="owner">Shubham</span></div>
-      <h1 id="recorded-title">Recording saved ✓</h1>
-      <p id="recorded-error" class="error" role="alert"></p>
-      <div class="two-col even">
-        <table class="summary" id="recorded-summary"></table>
-        <table class="summary" id="recorded-blocks"></table>
-      </div>
-      <p id="recorded-message" class="error" role="alert"></p>
-      <div class="actions">
-        <button id="btn-predict" class="primary part2">Next: Part 2 · Model prediction &rarr;</button>
-        <a id="recorded-viewer" class="button-link" target="_blank" rel="noopener">Open in the viewer</a>
-        <button id="btn-record-again">Record again</button>
       </div>
     </section>
 
-    <!-- Results of all three parts ------------------------------------------------------>
-    <section id="view-results" class="view hidden">
-      <h1>Results</h1>
-      <p id="results-error" class="error" role="alert"></p>
-      <div class="dash">
-        <div class="card part-data">
-          <div class="part-head"><span class="tag">Part 1 · Data collection</span><span class="owner">Shubham</span></div>
-          <table class="summary compact" id="res-data"></table>
-          <div class="actions"><a id="res-viewer" class="button-link" target="_blank" rel="noopener">Open in the viewer</a></div>
-        </div>
-        <div class="card part-model">
-          <div class="part-head"><span class="tag">Part 2 · Model prediction</span><span class="owner">Bhavya</span></div>
-          <table class="summary compact" id="res-model"></table>
-        </div>
-        <div class="card part-metrics">
-          <div class="part-head"><span class="tag">Part 3 · Metrics</span><span class="owner">Samuel</span></div>
-          <table class="summary compact" id="res-metrics"></table>
-        </div>
-      </div>
-      <div class="actions">
-        <button id="btn-track" class="primary part2">Try the model live</button>
-        <button id="btn-predict-again">Replay again</button>
-        <button id="btn-new">New recording</button>
-      </div>
-    </section>
-
-    <!-- Live tracking stopped ------------------------------------------------------------>
-    <section id="view-done" class="view part-model hidden">
-      <div class="part-head"><span class="tag">Part 2 · Model prediction</span><span class="owner">live</span></div>
-      <h1>Live tracking stopped</h1>
+    <!-- 4. Results ------------------------------------------------------------>
+    <section id="view-done" class="view hidden">
+      <h1>Step 4 · Results: session saved</h1>
       <table class="summary" id="summary"></table>
+      <p class="muted small">The CSV has one row per frame for the raw estimate and one for the
+        smoothed one (<code>smoothed</code> = 0 / 1). Coordinates start at the top-left of the screen.</p>
       <div class="actions">
-        <button id="btn-again" class="primary part2">Track again</button>
-        <button id="btn-back-results">Back to the results</button>
+        <button id="btn-again" class="primary">Track again</button>
+        <button id="btn-recal">Calibrate again</button>
+        <button id="btn-back">Back to the camera check</button>
       </div>
     </section>
   </main>
 
-  <!-- Full-screen stage: recording (part 1), replay (parts 2 and 3), live tracking ---------->
+  <!-- 2–3. Full-screen stage: calibration dots and the live gaze dot --------------->
   <section id="stage" class="stage hidden">
     <canvas id="stage-canvas"></canvas>
 
     <div id="banner" class="banner hidden">
       <div><span class="live">LIVE</span> The <span class="swatch"></span> orange dot is where the model thinks you are looking.</div>
-      <div id="banner-sub" class="sub">Look at a ring. It turns green when the dot reaches it.</div>
+      <div id="banner-sub" class="sub">Test it: look at a ring. It turns green when the dot reaches it.</div>
     </div>
-
-    <div id="stage-text" class="stage-text hidden"></div>
 
     <div id="panel" class="panel hidden">
-      <div id="panel-title" class="panel-title">Camera</div>
-      <img id="panel-video" alt="Camera">
+      <div class="panel-title">Your camera</div>
+      <img id="panel-video" alt="Webcam with the tracked eyes">
       <div class="panel-row"><span id="panel-status" class="pill">…</span><span id="panel-rec" class="rec"></span></div>
-    </div>
-
-    <div id="recbox" class="box part-data hidden" aria-live="off">
-      <div class="part-head"><span class="tag">Part 1 · Data collection</span><span class="owner">Shubham</span></div>
-      <div class="rec" id="recbox-rec"></div>
-      <div id="recbox-level" class="muted"></div>
-      <div class="box-keys"><kbd>Esc</kbd> stop</div>
-    </div>
-
-    <div id="replaybox" class="box hidden" aria-live="off">
-      <div class="box-part part-model">
-        <div class="part-head"><span class="tag">Part 2 · Model prediction</span><span class="owner">Bhavya</span></div>
-        <div id="replay-phase"></div>
-        <div class="legend"><span><i class="key-dot white"></i> the dot</span><span><i class="key-dot orange"></i> model's guess</span></div>
-      </div>
-      <div class="box-part part-metrics">
-        <div class="part-head"><span class="tag">Part 3 · Metrics</span><span class="owner">Samuel</span></div>
-        <dl id="replay-metrics" class="metrics"></dl>
-      </div>
-      <div class="box-keys"><kbd>Esc</kbd> stop</div>
+      <div id="panel-speed" class="readout small"></div>
     </div>
 
     <div id="progress" class="progress hidden">
@@ -146,7 +95,6 @@
 
     <div id="overlay" class="overlay hidden" aria-live="polite">
       <div class="overlay-card">
-        <div id="overlay-tag" class="part-head hidden"></div>
         <h2 id="overlay-title"></h2>
         <div id="overlay-text"></div>
         <p id="overlay-key" class="overlay-key"></p>

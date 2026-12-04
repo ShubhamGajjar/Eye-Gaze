@@ -63,7 +63,7 @@ def test_both_apps_serve_the_shared_stylesheet_and_font(paths):
         client = TestClient(app)
         assert "/static/css/app.css" in client.get("/viewer/").text
         assert client.get("/static/css/app.css").status_code == 200
-        assert client.get("/static/fonts/next-latin.woff2").status_code == 200
+        assert client.get("/static/fonts/nunito-latin.woff2").status_code == 200
 
 
 def _synthetic_session(n=400, n_cal=300, seed=0, iris_noise=0.0):
@@ -166,6 +166,29 @@ def _annotate_synthetic(root, derived_root):
     (out / "annotate.json").write_text(json.dumps({"session_id": s.session_id}), encoding="utf-8")
 
 
+def test_recording_with_no_face_found_still_opens(viewer):
+    # Annotating a recording where no frame has a face (camera covered, nobody seated) writes
+    # labels without any head-pose columns; the viewer must still open it and say why there's no score.
+    import json
+
+    from eyegaze.data.sessions import load_session
+    from eyegaze.preprocess.labels import frame_labels
+
+    client, root, paths = viewer
+    s = load_session(root)
+    lab = frame_labels(s).sort_values("t_ms").reset_index(drop=True).assign(face_found=False, blink=False)
+    lab["label_valid_face"] = False
+    out = paths.derived / s.session_id
+    out.mkdir(parents=True)
+    lab.to_parquet(out / "labels.parquet", index=False)
+    np.save(out / "landmarks.npy", np.full((len(lab), 478, 3), np.nan, np.float32))
+    (out / "annotate.json").write_text(json.dumps({"session_id": s.session_id}), encoding="utf-8")
+    r = client.get(f"/api/view/sessions/{root.name}/timeline")
+    assert r.status_code == 200
+    m = r.json()["metrics"]
+    assert not m["available"] and "no face" in m["reason"]
+
+
 def test_unannotated_session_says_how_to_get_metrics(viewer):
     client, root, _ = viewer
     m = client.get(f"/api/view/sessions/{root.name}/timeline").json()["metrics"]
@@ -189,7 +212,7 @@ def test_viewer_metrics_are_the_pipelines_and_add_up_from_the_frames(viewer):
     note = np.array(d["score_note"], object)
     assert counted.any() and not (counted & (role == "calibration")).any()  # never scored on its own fit
     assert set(note[role == "calibration"]) - {CALIBRATION_NOTE, "eyes still moving to the new dot (settling)",
-                                               "dot shown, not used as a label", "no dot on screen"} == set()
+                                               "a dot that is never scored", "no dot on screen"} == set()
     assert (note[counted] == SCORED).all()
     # the session's numbers are the per-frame scores aggregated, frame for frame
     err = np.array([np.nan if v is None else v for v in d["score_error_px"]])

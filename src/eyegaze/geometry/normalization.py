@@ -66,10 +66,3 @@ def normalize_vector(v: np.ndarray, R_norm: np.ndarray) -> np.ndarray:
     """Gaze direction in the normalized frame (rotation only)."""
     return np.asarray(v, dtype=np.float64) @ R_norm.T
 
-
-def denormalize_vector(v_norm: np.ndarray, R_norm: np.ndarray) -> np.ndarray:
-    return np.asarray(v_norm, dtype=np.float64) @ R_norm
-
-
-def normalize_head_rotation(R_head: np.ndarray, R_norm: np.ndarray) -> np.ndarray:
-    return R_norm @ R_head

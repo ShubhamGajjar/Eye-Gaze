@@ -1,5 +1,10 @@
 // Timeline drawing: the full-session seek bar and the windowed line plots.
 
+import { phaseName } from './names.js';
+
+/** Canvas text uses the page's font (canvas can't inherit CSS). */
+export const CANVAS_FONT = '"Nunito", system-ui, sans-serif';
+
 export const PHASE_COLORS = {
   fixation: '#4c8dff',
   saccade_center: '#7aa7e8',
@@ -107,7 +112,8 @@ export class SeekBar {
     const c = this.T.cols;
     const b = c.block?.[i];
     const name = b != null ? this.blockNames[b] || `block ${b}` : '';
-    this.tip.textContent = `${((t - this.t0) / 1000).toFixed(2)} s · frame ${c.frame_idx[i]} · ${c.phase?.[i] || ''} ${name ? `· ${name}` : ''}`;
+    this.tip.textContent = [`${((t - this.t0) / 1000).toFixed(2)} s`, `frame ${c.frame_idx[i]}`, phaseName(c.phase?.[i]), name]
+      .filter(Boolean).join(' · ');
     this.tip.style.left = `${e.clientX + 12}px`;
     this.tip.style.top = `${e.clientY - 30}px`;
     this.tip.classList.remove('hidden');
@@ -122,7 +128,7 @@ export class SeekBar {
     const c = this.T.cols;
     const times = c.t_ms;
     const x = (t) => ((t - this.t0) / (this.t1 - this.t0 || 1)) * w;
-    ctx.fillStyle = '#0d1014';
+    ctx.fillStyle = '#0b1a2d';
     ctx.fillRect(0, 0, w, h);
     // phases
     let start = 0;
@@ -175,13 +181,11 @@ export class SeekBar {
   }
 }
 
-const PHASE_NAMES = { fixation: 'dot', saccade_center: 'jump to centre', saccade_target: 'jump to dot', head_motion: 'head turn',
-  look_away: 'look away', aoi: 'pictures', head_check: 'head check' };
 
 /** Legend for the seek bar; `present` limits it to the phases this recording has. */
 export function legendHtml(present = null) {
   const phases = Object.entries(PHASE_COLORS).filter(([k]) => k !== 'none' && (!present || present.has(k)));
-  const p = phases.map(([k, c]) => `<span><i style="background:${c}"></i>${PHASE_NAMES[k] || k.replaceAll('_', ' ')}</span>`).join('');
+  const p = phases.map(([k, c]) => `<span><i style="background:${c}"></i>${phaseName(k)}</span>`).join('');
   return `${p}<span><i style="background:#3fb950"></i>eyes settled</span><span><i style="background:#4c8dff"></i>face found</span>`
     + '<span><i style="background:#f85149"></i>blink or pause</span>';
 }
@@ -251,7 +255,7 @@ export function drawPlot(canvas, times, { t0, t1, series, shade, blink, range, c
     ctx.stroke();
   }
   ctx.fillStyle = '#8b95a5';
-  ctx.font = '10px system-ui, sans-serif';
+  ctx.font = `10px ${CANVAS_FONT}`;
   ctx.fillText(hi.toFixed(2), 3, 11);
   ctx.fillText(lo.toFixed(2), 3, h - 3);
   if (!drew && empty) {

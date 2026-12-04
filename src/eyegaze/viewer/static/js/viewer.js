@@ -1,9 +1,10 @@
 // Session viewer: play a recording frame by frame at its real timestamps, with the target
 // and an estimated gaze on a screen map, eye landmarks on the camera image, a seekable
 // timeline, plots, all per-frame values, the evaluation metrics (per frame on the image and
-// for the whole session) and the event log.
+// for the whole session) and the event log; below, every recording with its checks and next step.
 
-import { drawPlot, legendHtml, SeekBar, upperIndex } from './plots.js';
+import { blockTitle, columnLabel, columnValue, eventName, eventText } from './names.js';
+import { CANVAS_FONT, drawPlot, legendHtml, SeekBar, upperIndex } from './plots.js';
 
 const $ = (s) => document.querySelector(s);
 const API = '/api/view';
@@ -44,6 +45,7 @@ async function getJSON(url) {
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const col = (name) => S.T?.cols[name];
 const val = (name, i = S.i) => S.T?.cols[name]?.[i] ?? null;
 const fmtS = (ms) => `${(ms / 1000).toFixed(3)} s`;
@@ -64,8 +66,11 @@ async function init() {
   S.sessions = await getJSON(`${API}/sessions`);
   const sel = $('#session-select');
   if (!S.sessions.length) {
-    showBanner(S.canProcess ? 'No recordings yet. <a href="/record?protocol=quick_check">Record a 30-second quick check</a> to get one.'
-      : 'No recordings found here. Open another folder, for example: <code>uv run eyegaze view examples</code>');
+    document.querySelectorAll('.rec-nav, .player, .tabs, .tab-panel, #recordings').forEach((n) => n.classList.add('hidden'));
+    $('#no-recordings').classList.remove('hidden');
+    $('#no-recordings-text').innerHTML = S.canProcess ? 'Record a 30-second quick check to get one.'
+      : 'Open another folder, for example: <code>uv run eyegaze view examples</code>';
+    $('#no-recordings-action').classList.toggle('hidden', !S.canProcess);
     return;
   }
   sel.replaceChildren(...S.sessions.map((s) => new Option(optionText(s), s.session_id)));
@@ -74,21 +79,83 @@ async function init() {
   const want = params.get('session');
   sel.value = S.sessions.some((s) => s.session_id === want) ? want : S.sessions[0].session_id;
   sel.addEventListener('change', () => loadSession(sel.value));
+  $('#recordings').classList.remove('hidden');
+  $('#recording-rows').addEventListener('click', onRecordingClick);
   $('#estimator').addEventListener('change', (e) => switchEstimator(e.target.value));
   await loadSession(sel.value, Number(params.get('frame')));
   if (S.canProcess) await pollProcess(); // a job started earlier (another tab, a reload) keeps reporting here
   // Arriving from an "Annotate" button (home page, results, after recording): start right away.
-  if (params.get('annotate') === '1' && S.canProcess && !S.T.annotated && S.job?.state !== 'running') startProcess(['annotate', 'blazegaze']);
+  if (params.get('annotate') === '1' && S.canProcess && S.T && !S.T.annotated && S.job?.state !== 'running') startProcess(['annotate', 'blazegaze']);
   if (params.get('autoplay') === '1') play();
+  if (location.hash === '#recordings') $('#recordings').scrollIntoView(); // the page grew while it loaded
 }
 
 /** One recording in the picker: who, what, when, and what it still needs. */
 function optionText(s) {
-  const d = new Date(s.created_at);
-  const when = Number.isNaN(d.getTime()) ? s.created_at
-    : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const when = fmtWhen(s.created_at);
   const notes = [s.annotated ? '' : 'not annotated', s.valid === false ? 'problems' : ''].filter(Boolean);
   return `${s.participant}, ${s.protocol}, ${when}${notes.length ? ` (${notes.join(', ')})` : ''}`;
+}
+
+function fmtWhen(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso
+    : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// ---------------------------------------------------------------------------------------
+// All recordings, at the bottom of the page: checks and next step for each
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Status labels for one recording: how it ended (only if not normally) and its checks. */
+function statusBadges(r) {
+  const out = [];
+  if (r.status === 'recording') out.push(['Recording now', 'live']);
+  else if (r.status === 'aborted') out.push(['Ended early', 'warn']);
+  if (r.valid === false) out.push(['Problems found', 'bad']);
+  else if (r.valid === true) out.push(r.warnings ? [plural(r.warnings, 'warning'), 'warn'] : ['Passed', 'ok']);
+  else if (r.status !== 'recording') out.push(['Not checked', '']);
+  return out.map(([text, tone]) => el('span', { class: `badge ${tone}`, text }));
+}
+
+function nextStep(r) {
+  const href = `?session=${encodeURIComponent(r.session_id)}`;
+  if (r.status === 'recording') return el('span', { class: 'muted small', text: 'In progress' });
+  if (!r.annotated && S.canProcess) {
+    return el('a', { class: 'button primary small-btn step-viewer', href: `${href}&annotate=1`, 'data-session': r.session_id,
+      'data-annotate': '1', title: 'Find the face and eyes in every frame, then estimate where the person looked', text: 'Annotate' });
+  }
+  if (r.session_id === S.sid) return el('span', { class: 'muted small', text: 'Showing' });
+  return el('a', { class: 'button small-btn', href, 'data-session': r.session_id, text: 'Open' });
+}
+
+function renderRecordings() {
+  const rows = S.sessions || [];
+  const todo = rows.filter((r) => !r.annotated && r.status !== 'recording').length;
+  const bad = rows.filter((r) => r.valid === false).length;
+  $('#recordings-summary').textContent = [todo && `${todo} still ${todo === 1 ? 'needs' : 'need'} annotating`,
+    bad && `${bad} with problems`].filter(Boolean).join(', ');
+  $('#recording-rows').replaceChildren(...rows.map((r) => el('tr', r.session_id === S.sid ? { 'aria-current': 'true' } : {},
+    el('th', { scope: 'row' }, el('span', { class: 'who' },
+      el('a', { href: `?session=${encodeURIComponent(r.session_id)}`, 'data-session': r.session_id, title: r.session_id, text: r.participant }),
+      el('small', { text: r.protocol }))),
+    el('td', { text: fmtWhen(r.created_at) }),
+    el('td', { class: 'num', text: fmtSeconds(r.duration_s) || '—' }),
+    el('td', {}, el('span', { class: 'status' }, ...statusBadges(r))),
+    el('td', {}, nextStep(r)),
+  )));
+}
+
+/** Open (and annotate) a recording from the list without reloading; a new tab still works. */
+async function onRecordingClick(e) {
+  const a = e.target.closest('a[data-session]');
+  if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  $('#session-select').value = a.dataset.session;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (a.dataset.session !== S.sid) await loadSession(a.dataset.session);
+  if (a.dataset.annotate && S.T && !S.T.annotated && S.job?.state !== 'running') startProcess(['annotate', 'blazegaze']);
 }
 
 async function loadSession(sid, frame = NaN) {
@@ -99,11 +166,18 @@ async function loadSession(sid, frame = NaN) {
   S.lmPending.clear();
   S.lastImg = null;
   showBanner('Loading…');
-  const [info, T, events] = await Promise.all([
-    getJSON(`${API}/sessions/${sid}`),
-    getJSON(timelineUrl(sid)),
-    getJSON(`${API}/sessions/${sid}/events`),
-  ]);
+  let info, T, events;
+  try {
+    [info, T, events] = await Promise.all([
+      getJSON(`${API}/sessions/${sid}`),
+      getJSON(timelineUrl(sid)),
+      getJSON(`${API}/sessions/${sid}/events`),
+    ]);
+  } catch (err) {
+    showBanner(`<span>This recording could not be opened (${esc(err.message.slice(0, 160))}). `
+      + 'The terminal running Eye-Gaze shows the details.</span>');
+    return;
+  }
   S.info = info;
   S.events = events;
   const rec = S.sessions.find((x) => x.session_id === sid);
@@ -111,13 +185,13 @@ async function loadSession(sid, frame = NaN) {
   $('#rec-sub').textContent = rec ? optionText(rec).split(', ').slice(1).join(', ').replace(/ \(.*\)$/, '') : '';
   document.title = `${info.meta.participant.participant_id} · Viewer · Eye-Gaze`;
   renderRecNav();
+  renderRecordings();
   renderChecks();
   applyTimeline(T);
   buildEvents();
   buildBlockJump();
   $('#crops').classList.toggle('hidden', !info.has_crops);
-  const blockNames = Object.fromEntries(info.blocks.map((b) => [b.index, b.name]));
-  S.seek.setData(S.T, events, blockNames);
+  S.seek.setData(S.T, events, blockTitles());
   $('#seek-legend').innerHTML = legendHtml(new Set(col('phase') || []));
   let row = 0;
   if (Number.isFinite(frame)) row = rowForFrame(frame);
@@ -160,9 +234,9 @@ function applyTimeline(T) {
   } else if (!T.annotated) {
     showBanner(`<span><strong>Not annotated yet.</strong> Run <code>uv run eyegaze annotate "${esc(info.folder)}"</code>, then reload.</span>`);
   } else if (!T.metrics?.available && !T.quick_gaze) {
-    showBanner(`<span>No gaze estimate for this recording: ${esc(T.metrics?.reason || 'too few frames with a face while the eyes were on a dot')}.</span>`);
+    showBanner(`<span>No gaze estimate for this recording. ${esc(cap(T.metrics?.reason || 'too few frames with a face while the eyes were on a dot'))}.</span>`);
   } else if (!T.metrics?.available) {
-    showBanner(`<span>No scores: ${esc(T.metrics.reason)}. The orange dot is only a rough check of this recording.</span>`);
+    showBanner(`<span>No scores. ${esc(cap(T.metrics.reason))}. The orange dot is only a rough check of this recording.</span>`);
   }
   renderChips();
   renderFitInfo();
@@ -177,9 +251,11 @@ async function switchEstimator(id) {
   showBanner('Loading…');
   const T = await getJSON(timelineUrl(S.sid));
   applyTimeline(T);
-  S.seek.setData(S.T, S.events, Object.fromEntries(S.info.blocks.map((b) => [b.index, b.name])));
+  S.seek.setData(S.T, S.events, blockTitles());
   setRow(rowForFrame(frame), { force: true });
 }
+
+const blockTitles = () => Object.fromEntries(S.info.blocks.map((b) => [b.index, blockTitle(b.name)]));
 
 function rowForFrame(frame) {
   const f = col('frame_idx');
@@ -433,7 +509,7 @@ function renderScreen() {
   ctx.beginPath();
   ctx.arc(camX, camY, 4, 0, Math.PI * 2);
   ctx.fill();
-  ctx.font = '10px system-ui, sans-serif';
+  ctx.font = `10px ${CANVAS_FONT}`;
   ctx.fillText('camera', camX + 7, camY + 3);
 
   // AOI objects in AOI trials
@@ -512,13 +588,13 @@ function renderScreen() {
   if (val('phase') === 'look_away') {
     const dir = val('offscreen_direction') || '';
     ctx.fillStyle = '#db61a2';
-    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.font = `600 14px ${CANVAS_FONT}`;
     const msg = dir ? `looking away: ${dir}` : 'look-away cue (settling)';
     ctx.fillText(msg, X(0.5) - ctx.measureText(msg).width / 2, Y(0.5));
   }
 
   // caption
-  ctx.font = '11px system-ui, sans-serif';
+  ctx.font = `11px ${CANVAS_FONT}`;
   ctx.fillStyle = '#8b95a5';
   let cap = t[0] != null ? `dot at (${val('target_x_px')?.toFixed(0)}, ${val('target_y_px')?.toFixed(0)}) px` : 'no dot on screen';
   if (e[0] != null && t[0] != null) {
@@ -551,7 +627,7 @@ function renderPlots() {
     { values: col('head_roll_deg') || col('qc_roll_deg'), color: '#a5d6a7' }],
     empty: 'annotate to see the head' });
   drawPlot($('#p-iris'), times, { ...base, blink: col('blink'), series: [
-    { values: col('iris_u_r'), color: '#39c5cf' }, { values: col('iris_u_l'), color: '#58a6ff' }],
+    { values: col('iris_u_r'), color: '#39c5cf' }, { values: col('iris_u_l'), color: '#db61a2' }],
     empty: 'annotate to see the eyes' });
   drawPlot($('#p-err'), times, { ...base, floor: 0, shade: col('score_counted'), series: [
     { values: col('score_error_mm'), color: '#ff9f1c' }],
@@ -640,12 +716,12 @@ function buildMetrics() {
       row.style.display = 'contents';
       row.dataset.name = n;
       const dt = document.createElement('dt');
-      dt.textContent = n;
+      dt.textContent = columnLabel(n);
       dt.title = n;
       const dd = document.createElement('dd');
       row.append(dt, dd);
       dl.append(row);
-      S.metricCells.set(n, { dd, row, group });
+      S.metricCells.set(n, { dd, row, group, find: `${n} ${columnLabel(n)}`.toLowerCase() });
     }
     group.append(h, dl);
     box.append(group);
@@ -654,13 +730,10 @@ function buildMetrics() {
 }
 
 function fmtValue(name, v) {
-  if (v == null) return ['—', 'na'];
-  if (typeof v === 'boolean') return [v ? '✓ true' : '✗ false', COLOURED.has(name) ? (v ? 'yes' : 'no') : ''];
-  if (typeof v === 'number') {
-    if (Number.isInteger(v)) return [String(v), ''];
-    return [name.endsWith('_ms') ? v.toFixed(1) : String(+v.toFixed(4)), ''];
-  }
-  return [String(v), ''];
+  if (v == null || v === '') return ['—', 'na'];
+  if (typeof v === 'boolean') return [v ? '✓ Yes' : '✗ No', COLOURED.has(name) ? (v ? 'yes' : 'no') : ''];
+  if (name === 't_ms') return [`${((v - col('t_ms')[0]) / 1000).toFixed(3)} s`, ''];
+  return [columnValue(name, v), ''];
 }
 
 function renderMetrics() {
@@ -674,8 +747,8 @@ function renderMetrics() {
 function applyMetricFilter() {
   const q = $('#metric-filter').value.trim().toLowerCase();
   const shown = new Set();
-  for (const [name, { row, group }] of S.metricCells) {
-    const on = !q || name.toLowerCase().includes(q);
+  for (const { row, group, find } of S.metricCells.values()) {
+    const on = !q || find.includes(q);
     row.style.display = on ? 'contents' : 'none';
     if (on) shown.add(group);
   }
@@ -725,7 +798,7 @@ function buildScores() {
   S.trialRows = [];
   if (!M?.available) {
     $('#scores-sub').textContent = '';
-    box.replaceChildren(el('p', { class: 'muted', text: M?.reason ? `No scores yet: ${M.reason}.` : 'No scores yet.' }));
+    box.replaceChildren(el('p', { class: 'muted', text: M?.reason ? `No scores yet. ${cap(M.reason)}.` : 'No scores yet.' }));
     return;
   }
   $('#scores-sub').textContent = `${M.model.label}, compared with the dots on screen`;
@@ -805,7 +878,7 @@ function buildScores() {
       const name = r.scope.slice(6);
       const scope = r.scope;
       const tr = el('tr', { class: 'link', title: 'Jump to this block' },
-        el('th', { text: name }),
+        el('th', { text: blockTitle(name), title: name }),
         el('td', { text: fmt(spatial(scope, 'frames')?.value) }),
         el('td', { text: `${fmt(r.value)} mm` }),
         el('td', { text: `${fmt(spatial(scope, 'error_deg_median')?.value, 2)}°` }),
@@ -860,7 +933,7 @@ function tilesCard(tg) {
   const card = el('div', { class: 'card' }, el('h3', { text: 'Tiles (3 × 3)' }));
   if (tg?.outcome !== 'ok') {
     card.append(el('p', { class: 'small muted', text: tg ? `Not available: ${tg.reason}`
-      : 'Not available: the server is running older code than this page. Restart it (uv run eyegaze) and reload.' }));
+      : 'Not available: restart the app and reload.' }));
     return card;
   }
   const dl = el('dl');
@@ -901,40 +974,26 @@ function renderScoresCursor() {
 
 // -- events -----------------------------------------------------------------------------
 
-function eventSummary(e) {
-  const d = e.data || {};
-  const bits = [];
-  if (e.block != null) bits.push(`b${e.block}${e.trial != null ? `/t${e.trial}` : ''}`);
-  if (d.name) bits.push(d.name);
-  if (d.phase && e.event === 'segment_start') bits.push(d.phase);
-  if (d.letter) bits.push(`letter ${d.letter}`);
-  if (d.correct != null) bits.push(d.correct ? 'correct' : 'wrong');
-  if (d.rt_ms != null) bits.push(`${d.rt_ms} ms`);
-  if (d.reason) bits.push(d.reason);
-  if (e.aoi) bits.push(`aoi ${e.aoi}`);
-  if (d.text) bits.push(`“${d.text.slice(0, 40)}”`);
-  if (d.message) bits.push(d.message);
-  return bits.join(' · ');
-}
-
 function buildEvents() {
   const t0 = col('t_ms')[0];
   const types = [...new Set(S.events.map((e) => e.event))].sort();
   const filt = $('#event-filter');
-  filt.replaceChildren(new Option('All events', ''), ...types.map((t) => new Option(t, t)));
+  filt.replaceChildren(new Option('All events', ''), ...types.map((t) => new Option(eventName(t), t)));
   const list = $('#events');
   S.eventEls = S.events.map((e) => {
     const li = document.createElement('li');
     li.dataset.event = e.event;
+    li.title = e.event;
     const t = document.createElement('span');
     t.className = 't';
     t.textContent = ((e.t_ms - t0) / 1000).toFixed(3);
     const body = document.createElement('span');
     body.innerHTML = '';
-    body.append(document.createTextNode(`${e.event} `));
+    const [what, detail] = eventText(e);
+    body.append(document.createTextNode(`${what} `));
     const d = document.createElement('span');
     d.className = 'd';
-    d.textContent = eventSummary(e);
+    d.textContent = detail;
     body.append(d);
     li.append(t, body);
     li.addEventListener('click', () => seekTime(e.t_ms));
@@ -969,8 +1028,8 @@ function renderEventsCursor(scroll) {
 
 function buildBlockJump() {
   const sel = $('#jump-block');
-  const starts = S.events.filter((e) => e.event === 'block_start');
-  sel.replaceChildren(new Option('—', ''), ...starts.map((e) => new Option(`${e.block}: ${e.data?.name || e.data?.type || ''}`, String(e.t_ms))));
+  const starts = S.events.filter((e) => e.event === 'block_start' && e.data?.type !== 'sync_flash');
+  sel.replaceChildren(new Option('—', ''), ...starts.map((e) => new Option(blockTitle(e.data?.name || e.data?.type), String(e.t_ms))));
 }
 
 function renderCrops() {
@@ -1184,6 +1243,7 @@ async function pollProcess(watching = false) {
   if (job.state === 'done' && opt && rec && job.steps.some((s) => s.name === 'annotate' && s.status === 'done')) {
     rec.annotated = true;
     opt.textContent = optionText(rec);
+    renderRecordings();
   }
   if (job.state === 'done' && job.session_id === S.sid) {
     if (job.steps.some((s) => s.name === 'blazegaze' && s.status === 'done')) S.estimator = null; // show the new default
@@ -1241,7 +1301,8 @@ function renderProcess(job) {
     name.textContent = `${k + 1}. ${step.label}`;
     const bar = document.createElement('div');
     bar.className = 'process-bar';
-    const pct = step.status === 'done' ? 100 : step.total ? Math.min(100, (100 * step.done) / step.total) : 0;
+    const pct = step.status === 'done' ? 100 : ['skipped', 'not run'].includes(step.status) ? 0
+      : step.total ? Math.min(100, (100 * step.done) / step.total) : 0;
     bar.setAttribute('role', 'progressbar');
     bar.setAttribute('aria-label', step.label);
     bar.setAttribute('aria-valuemin', '0');
@@ -1261,7 +1322,7 @@ function renderProcess(job) {
     } else if (step.status === 'pending') {
       what.textContent = 'waiting';
     } else {
-      what.textContent = `${{ done: '✓', skipped: '– skipped:', error: '✗' }[step.status] || ''} ${step.note}`.trim();
+      what.textContent = `${{ done: '✓', skipped: 'Skipped:', error: '✗' }[step.status] || ''} ${step.note}`.trim();
     }
     row.append(name, bar, what);
     return row;

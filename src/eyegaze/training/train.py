@@ -79,11 +79,3 @@ def artifact_problem(art: dict[str, Any]) -> str:
         return (f"built with feature version {art.get('feature_version')} but this code uses "
                 f"{FEATURE_VERSION}; retrain it with `eyegaze train`")
     return ""
-
-
-def model_from_artifact(art: dict[str, Any]) -> LandmarkRidge:
-    problem = artifact_problem(art)
-    if problem:
-        raise ValueError(problem)
-    return LandmarkRidge(ridge=art["params"]["ridge"], population=art["params"]["population"],
-                         trained_on=art["trained_on"])

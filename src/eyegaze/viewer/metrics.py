@@ -53,12 +53,12 @@ SCORED = "scored"
 ESTIMATORS: dict[str, tuple[str, dict[str, Any]]] = {
     "blazegaze_offset": ("BlazeGaze + offset calibration",
                          {"model": "blazegaze", "params": {"calibration": "none"}, "calibration": "offset"}),
-    "blazegaze_affine": ("BlazeGaze + affine calibration (WebEyeTrack's)", {"model": "blazegaze"}),
-    "blazegaze_raw": ("BlazeGaze, no calibration", {"model": "blazegaze", "params": {"calibration": "none"}}),
-    "landmark_ridge": ("Baseline: iris + head ridge", {"model": "landmark_ridge"}),
+    "blazegaze_affine": ("BlazeGaze + affine calibration", {"model": "blazegaze"}),
+    "blazegaze_raw": ("BlazeGaze, uncalibrated", {"model": "blazegaze", "params": {"calibration": "none"}}),
+    "landmark_ridge": ("Landmark ridge (iris and head position)", {"model": "landmark_ridge"}),
 }
 SHORT_LABELS = {"blazegaze_offset": "BlazeGaze + offset", "blazegaze_affine": "BlazeGaze + affine",
-                "blazegaze_raw": "BlazeGaze, uncalibrated", "landmark_ridge": "Baseline"}
+                "blazegaze_raw": "BlazeGaze, uncalibrated", "landmark_ridge": "Landmark ridge"}
 
 
 def available_estimators(derived_dir: Path) -> list[str]:
@@ -99,10 +99,10 @@ def frame_notes(labels: pd.DataFrame, ref_ok: np.ndarray, calibration: np.ndarra
     aoi = _col(labels, "aoi_instructed", "").fillna("").astype(str).to_numpy()
 
     note = np.full(len(labels), "no dot on screen", dtype=object)
-    note[visible] = "dot shown, not used as a label"
+    note[visible] = "a dot that is never scored"
     note[visible & np.isin(phase, list(TARGET_PHASES)) & ~valid] = "eyes still moving to the new dot (settling)"
-    note[phase == "head_check"] = "head-position check (never a label)"
-    note[(phase == "aoi") & (aoi == "")] = "picture trial, target not named yet"
+    note[phase == "head_check"] = "head-position check, never scored"
+    note[(phase == "aoi") & (aoi == "")] = "picture trial, before the picture is named"
     note[flag("trial_aborted")] = "trial interrupted by a pause"
     note[flag("paused")] = "paused"
     note[flag("operator_flag")] = "operator marked: not looking"

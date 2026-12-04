@@ -88,18 +88,18 @@ def validate_session(root: Path, write: bool = False) -> Report:
         report.errors.append(f"meta.json does not match the contract:\n{exc}")
         return report
     if meta.status == "recording":
-        report.warnings.append("session was never finished (crash?) — run `eyegaze recover`")
+        report.warnings.append("Never finished, probably a crash. Fix it with `uv run eyegaze recover`.")
     elif meta.status == "aborted":
-        report.warnings.append("session was ended early by the operator")
+        report.warnings.append("Ended early by the operator.")
     if meta.session_id != root.name:
         report.warnings.append(f"folder name differs from session_id {meta.session_id!r}")
     if not meta.screen.fullscreen:
-        report.warnings.append("stimulus was not full screen; screen-mm geometry is unreliable")
+        report.warnings.append("The dots weren't shown full screen, so positions in mm are unreliable.")
     if meta.screen.px_per_mm_source == "default":
-        report.warnings.append("screen size not measured (credit-card check skipped); mm/deg "
-                               "labels use a default px/mm")
+        report.warnings.append("The screen size wasn't measured (card check skipped), so mm and degrees "
+                               "use a guessed screen size.")
     if not meta.camera.effects_checklist_confirmed:
-        report.warnings.append("camera-effects checklist (Center Stage, Eye Contact, ...) not confirmed")
+        report.warnings.append("Camera effects (Center Stage, Eye Contact, ...) weren't confirmed off.")
 
     schedule = json.loads((root / "schedule.json").read_text(encoding="utf-8"))
     if schedule_sha256(schedule) != meta.protocol.schedule_sha256:
@@ -144,20 +144,20 @@ def validate_session(root: Path, write: bool = False) -> Report:
     nominal = meta.camera.frame_rate
     fps = stats["effective_fps"]
     if fps and fps < 10:
-        report.errors.append(f"effective frame rate {fps} fps is too low for timing metrics")
+        report.errors.append(f"Frame rate {fps} fps is too low for timing measures.")
     elif nominal and fps < 0.8 * nominal:
-        report.warnings.append(f"effective frame rate {fps} fps is below the camera's {nominal} fps "
-                               "(dim light or a busy laptop?)")
+        report.warnings.append(f"Frame rate {fps} fps, below the camera's {nominal} fps "
+                               "(dim light or a busy laptop?).")
     if len(frames) > 1:
         drop_frac = stats["dropped_frames_est"] / (len(frames) + stats["dropped_frames_est"])
         if drop_frac > 0.25:
-            report.errors.append(f"~{drop_frac:.0%} of frames were dropped")
+            report.errors.append(f"About {drop_frac:.0%} of frames were dropped.")
         elif drop_frac > 0.05:
-            report.warnings.append(f"~{drop_frac:.0%} of frames were dropped")
+            report.warnings.append(f"About {drop_frac:.0%} of frames were dropped.")
         gaps = np.diff(np.sort(t[np.isfinite(t)]))
         long_gaps = int((gaps > 500).sum())
         if long_gaps:
-            report.warnings.append(f"{long_gaps} gaps longer than 500 ms between frames")
+            report.warnings.append(f"{long_gaps} gaps of more than half a second between frames.")
 
     sample = files.iloc[[0, len(files) // 2, -1]].drop_duplicates()
     for rel in sample:
@@ -188,7 +188,7 @@ def validate_session(root: Path, write: bool = False) -> Report:
         msg = "no session_end event"
         (report.warnings if meta.status != "complete" else report.errors).append(msg)
     if "sync_flash_on" not in present:
-        report.warnings.append("no sync flash — clock lag cannot be measured")
+        report.warnings.append("No timing flash, so the camera delay can't be measured.")
     outside = events[(ev_t < t0 - EVENT_SLACK_MS) | (ev_t > t1 + EVENT_SLACK_MS)]
     if len(outside):
         first = outside.iloc[0]
@@ -236,7 +236,7 @@ def validate_session(root: Path, write: bool = False) -> Report:
         face_ok = float(qc["face_ok"].fillna(0).astype(float).mean())
         stats["live_face_ok"] = round(face_ok, 3)
         if face_ok < 0.7:
-            report.warnings.append(f"face tracking was OK in only {face_ok:.0%} of live checks")
+            report.warnings.append(f"The face was tracked in only {face_ok:.0%} of the live checks.")
 
     size = sum(p.stat().st_size for p in (root / "frames").glob("*.jpg"))
     report.stats = {

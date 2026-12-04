@@ -95,6 +95,8 @@ class LandmarkRidge:
         if d is None or d.landmarks is None:
             return unavailable("needs `eyegaze annotate` landmarks")
         lab = d.labels
+        if "head_yaw_deg" not in lab or not lab["face_found"].any():  # annotate writes head pose only for faces
+            return unavailable("no face found in any frame")
         meta = inputs.session.meta
         w, h = int(meta.camera.width), int(meta.camera.height)
         X = features(lab, d.landmarks, w, h)

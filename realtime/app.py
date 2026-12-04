@@ -1,14 +1,13 @@
-"""The live demo in the browser: record a session (part 1), play it back through BlazeGaze
-(part 2) and score it (part 3), then optionally track live.
+"""The live gaze tracker in the browser: face check, 9-point calibration, live tracking.
+Workstream B's standalone tracker; the eyegaze app's Real-Time Estimator does not use it.
 
     uv run python app.py                         # webcam 0, opens http://127.0.0.1:8770
     uv run python app.py --camera 1              # another camera
     uv run python app.py --screen-cm 34.5 19.4   # if the OS reports the wrong screen size
     uv run python app.py --frames ../Eye-Gaze/data/raw/<session>/frames   # demo without a webcam
 
-The model runs here in Python on the CPU; the page is only the display. Recordings go to
-eyegaze's data/raw/; each live tracking run writes runs/<video_id>/<video_id>.csv (raw and
-smoothed rows) and calibration.json.
+The model runs here in Python on the CPU; the page is only the display. Each tracking run
+writes runs/<video_id>/<video_id>.csv (raw and smoothed rows) and calibration.json.
 Only the Python standard library serves the page, so no extra packages are needed.
 """
 
@@ -31,11 +30,32 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 
 
+def mac_main_display_cm() -> tuple[float, float] | None:
+    """Physical size of the main display (the one with the menu bar), from CoreGraphics."""
+    import ctypes
+    import ctypes.util
+
+    class CGSize(ctypes.Structure):
+        _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+    try:
+        cg = ctypes.CDLL(ctypes.util.find_library("CoreGraphics"))
+        cg.CGMainDisplayID.restype = ctypes.c_uint32
+        cg.CGDisplayScreenSize.argtypes = [ctypes.c_uint32]
+        cg.CGDisplayScreenSize.restype = CGSize
+        size = cg.CGDisplayScreenSize(cg.CGMainDisplayID())
+    except (OSError, TypeError, AttributeError):
+        return None
+    return (size.width / 10, size.height / 10) if size.width > 0 and size.height > 0 else None
+
+
 def screen_cm_from_os() -> tuple[float, float] | None:
     if platform.system() == "Windows":
         import ctypes
 
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    if platform.system() == "Darwin":  # screeninfo reports no physical size on macOS
+        return mac_main_display_cm()
     try:
         from screeninfo import get_monitors
 
@@ -73,8 +93,6 @@ def make_handler(engine: Engine, quit_server):
                 return self._events()
             if path == "/video.mjpg":
                 return self._mjpeg(lambda frame, sample: annotate(frame, sample))
-            if path == "/raw.mjpg":  # the frame alone, as recorded (mirrored like every preview)
-                return self._mjpeg(lambda frame, sample: annotate(frame, None))
             if path == "/eye.mjpg":
                 return self._mjpeg(lambda frame, sample: None if sample is None or sample.result is None
                                    else sample.result.eye_patch)
@@ -179,10 +197,7 @@ def main() -> None:
         raise SystemExit("The OS does not report the screen size; pass --screen-cm WIDTH HEIGHT")
     camera = (FolderCamera(args.frames) if args.frames
               else Camera(args.camera, tuple(int(v) for v in args.size.lower().split("x"))))
-    from eyegaze.config import get_paths  # recordings go where the eyegaze app looks for them
-
-    paths = get_paths()
-    engine = Engine(camera, screen_cm, args.out, raw_dir=paths.raw, repo=paths.repo)
+    engine = Engine(camera, screen_cm, args.out)
 
     server = Server(("127.0.0.1", args.port), None)
     server.RequestHandlerClass = make_handler(engine, server.shutdown)

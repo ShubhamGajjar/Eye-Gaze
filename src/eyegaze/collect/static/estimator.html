@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Real-Time Estimator · Eye-Gaze</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="step-estimator">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="#2f7fd8"/><circle cx="25" cy="11" r="7" fill="#e0a100"/><circle cx="11" cy="25" r="7" fill="#e5603f"/><circle cx="25" cy="25" r="7" fill="#1e9e74"/></svg><span>Eye-Gaze</span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/">Home</a>
+      <a href="/record">Record</a>
+      <a href="/viewer/">Viewer</a>
+      <a href="/results">Results</a>
+      <a href="/estimator" title="See where the gaze model thinks you are looking, live on the webcam" aria-current="page">Real-Time Estimator</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="page-head">
+      <div>
+        <h1>Real-Time Estimator</h1>
+        <p>See where the gaze model thinks you are looking, live on the webcam.</p>
+      </div>
+    </div>
+    <ol class="steps" id="steps" aria-label="Real-Time Estimator steps">
+      <li data-step="camera">Camera</li>
+      <li data-step="align">Face check</li>
+      <li data-step="stage">Calibrate and watch</li>
+      <li data-step="done">Done</li>
+    </ol>
+    <p id="estimator-error" class="error" role="alert"></p>
+
+    <!-- 0. Shown first when this browser kept a calibration made on this screen ----->
+    <section id="view-resume" class="view hidden">
+      <h2 class="step-title">Use your last calibration?</h2>
+      <p id="resume-lead" class="step-lead"></p>
+      <div class="actions">
+        <button id="resume-live" class="primary big">Use it and watch live</button>
+        <button id="resume-new" class="big">Calibrate again</button>
+      </div>
+      <p id="resume-error" class="error" role="alert"></p>
+      <p class="keys-line">The live estimate opens full screen, with the camera on. <kbd>Esc</kbd> stops it and turns the camera off.</p>
+    </section>
+
+    <!-- 1. Camera: the same markup as record.html, run by js/precheck.js ------------->
+    <section id="view-camera" class="view hidden">
+      <h2 class="step-title">Camera</h2>
+      <p class="step-lead">Check the picture, then turn off anything that changes it.</p>
+      <div class="two-col">
+        <div>
+          <div class="preview mirrored" id="camera-slot"></div>
+          <p id="camera-readout" class="readout" style="margin-top: 0.5rem"></p>
+        </div>
+        <div>
+          <div class="grid3">
+            <label>Camera<select id="camera-select"></select></label>
+            <label>Resolution
+              <select id="res-select">
+                <option value="1920x1080" selected>1920 × 1080</option>
+                <option value="1280x720">1280 × 720</option>
+                <option value="640x480">640 × 480</option>
+              </select>
+            </label>
+            <label>Frame rate
+              <select id="fps-select">
+                <option value="30" selected>30 fps (best)</option>
+                <option value="60">60 fps</option>
+              </select>
+            </label>
+          </div>
+          <h2 style="margin-top: 1.5rem">Turn off camera effects</h2>
+          <ul id="effects-list" class="checklist"></ul>
+          <label class="check strong"><input type="checkbox" id="effects-ok">
+            <span>They're off <span class="field-hint">Effects crop, relight or even repaint the eyes.</span></span></label>
+          <details>
+            <summary>Optional: calibrate the camera with a checkerboard</summary>
+            <p class="small" style="margin: 0.5rem 0 0">Show a checkerboard (printed, or on a phone or tablet) and take 10–15 photos from different angles. Count the corners where four squares meet.</p>
+            <div class="grid3">
+              <label>Inner corners<input id="cb-pattern" value="9x6"></label>
+              <label>Square size (mm)<input id="cb-square" type="number" value="25" step="0.1"></label>
+            </div>
+            <div class="actions" style="margin-top: 1rem">
+              <button id="cb-capture">Take photo (<span id="cb-count">0</span>)</button>
+              <button id="cb-run">Calibrate</button>
+            </div>
+            <p id="cb-result" class="small" style="margin-top: 0.5rem"></p>
+          </details>
+          <p id="camera-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button id="camera-back" class="ghost">Back</button>
+            <button id="camera-next" class="primary big" disabled>Continue to face check</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Face check: the same markup as record.html, run by js/precheck.js --------->
+    <section id="view-align" class="view hidden">
+      <h2 class="step-title">Face check</h2>
+      <p class="step-lead"></p>
+      <div class="two-col">
+        <div class="preview mirrored" id="align-slot"><canvas id="align-overlay"></canvas></div>
+        <div>
+          <div id="align-hint" class="hint" aria-live="polite">Loading face tracker…</div>
+          <ul id="align-checks" class="checks"></ul>
+          <div class="stability" title="Hold still until this fills"><div id="align-bar"></div></div>
+          <details>
+            <summary>Distance looks wrong? Calibrate it</summary>
+            <p class="small" style="margin: 0.5rem 0">Sit with the eyes exactly <strong>50 cm</strong> from the screen (use a tape measure), look at the camera, then press the button.</p>
+            <button id="dist-calibrate">Calibrate at 50 cm</button>
+            <span id="dist-result" class="small"></span>
+          </details>
+          <p id="align-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button id="align-back" class="ghost">Back</button>
+            <button id="align-skip" class="hidden"></button>
+            <button id="align-start" class="primary big" disabled></button>
+          </div>
+          <p class="keys-line"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Calibration, then the live estimate (full screen, the recording's stage) -->
+    <section id="view-stage" class="view record hidden">
+      <div id="record-slot" class="record-slot"></div>
+      <canvas id="stim"></canvas>
+      <div id="est-banner" class="est-banner hidden">
+        <div>The <span class="est-swatch" aria-hidden="true"></span> orange dot is where the model thinks you are looking.</div>
+        <div id="est-banner-sub" class="sub"></div>
+      </div>
+      <div id="est-panel" class="est-panel hidden">
+        <div id="est-panel-video"></div>
+        <div class="est-panel-row"><span id="est-status" class="badge">…</span><span id="est-speed" class="readout"></span></div>
+      </div>
+      <p id="est-keys" class="est-keys hidden"></p>
+      <div id="overlay" class="overlay hidden" aria-live="polite">
+        <div class="overlay-card">
+          <h2 id="overlay-title"></h2>
+          <p id="overlay-text"></p>
+          <div id="overlay-extra"></div>
+          <p id="overlay-key" class="overlay-key">Press <kbd>Space</kbd> to continue</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Done --------------------------------------------------------------------->
+    <section id="view-done" class="view hidden">
+      <h2 id="done-title" class="step-title">Finished</h2>
+      <div id="done-summary"></div>
+      <div class="actions">
+        <button id="done-again" class="primary big">Calibrate again</button>
+        <a class="button ghost" href="/">Home</a>
+      </div>
+    </section>
+  </main>
+
+  <video id="cam" playsinline muted autoplay></video>
+  <script type="module" src="/static/js/estimator.js"></script>
+</body>
+</html>

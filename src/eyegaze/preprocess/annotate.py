@@ -202,9 +202,5 @@ def annotate_session(
     return out
 
 
-def load_labels(derived_dir: Path) -> pd.DataFrame:
-    return pd.read_parquet(Path(derived_dir) / "labels.parquet")
-
-
 def annotation_summary(derived_dir: Path) -> dict[str, Any]:
     return json.loads((Path(derived_dir) / "annotate.json").read_text(encoding="utf-8"))
