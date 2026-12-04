@@ -4,19 +4,21 @@
 // and saves nothing. The camera is on only from the Camera step until the session ends: Esc,
 // leaving or hiding the page turns it off. The last calibration is kept in this browser; when it
 // was made on this screen, the page first offers to reuse it and go straight to the live estimate.
+// Live, the screen shows the 3 × 3 tiles of the Results page's tile measure, and T runs a dot test
+// (one dot in each tile) that the server scores with the Results page's measures and settings.
 
 import { api } from './api.js';
 import { Sound } from './audio.js';
 import { Camera } from './camera.js';
 import { drawTarget, shrinkFactor } from './draw.js';
+import { summarize } from './face.js';
 import { precheckSteps } from './precheck.js';
-import { $, $$, el, round, store, waitFor } from './util.js';
+import { $, $$, el, fmtMetric, round, store, waitFor } from './util.js';
 
 const DEFAULT_PX_PER_MM = 96 / 25.4;
 const SAVED_KEY = 'estimator-calibration'; // the last calibration, in this browser's storage
 const SEND_WIDTH = 1280; // frames are sent at most this wide (the server would scale them down anyway)
 const JPEG_QUALITY = 0.85;
-const TEST_RINGS = [[0.1, 0.14], [0.9, 0.14], [0.5, 0.5], [0.1, 0.86], [0.9, 0.86]]; // screen fractions
 const METHOD_NAMES = {
   none: 'the model as it comes, no adjustment',
   offset: 'the model shifted to your eyes (offset)',
@@ -29,6 +31,7 @@ const sound = new Sound();
 const S = {
   view: null, effectsOk: false, device: null, protocol: null, tracker: null, trackerError: null,
   plan: null, stage: null, latest: null, calibration: null, reused: false, smoothing: true, panel: true,
+  testPlan: null, metrics: [], distanceMm: null,
 };
 window.__eyegaze = S; // inspected by browser checks
 
@@ -153,8 +156,17 @@ const link = new Link();
 const grab = new OffscreenCanvas(1, 1);
 const grabCtx = grab.getContext('2d');
 const calib = { running: false, i: -1, t0: 0 };
+// The live dot test: order = the plan's dots in the order shown, step = the one on screen now.
+const test = { running: false, run: 0, order: [], step: -1, t0: 0, values: null, frames: 0, timer: 0 };
 let pumping = false;
 let lastSent = 0;
+
+/** The test dot on screen when a frame was taken at t, and whether it had settled: [index, settled]. */
+function testAt(t) {
+  if (!test.running || test.step < 0) return null;
+  const e = t - test.t0;
+  return e >= 0 && e < S.testPlan.dwell_ms ? [test.order[test.step], e >= S.testPlan.settle_ms] : null;
+}
 
 /** The calibration dot a frame taken at t belongs to: only inside its settled window. */
 function dotAt(t) {
@@ -178,7 +190,7 @@ async function sendFrame() {
   }
   grabCtx.drawImage(video, 0, 0, w, h); // the frame on screen now, never mirrored
   const jpeg = new Uint8Array(await (await grab.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })).arrayBuffer());
-  const header = new TextEncoder().encode(JSON.stringify({ t_ms: t, dot }));
+  const header = new TextEncoder().encode(JSON.stringify({ t_ms: t, dot, test: testAt(t) }));
   const msg = new Uint8Array(4 + header.length + jpeg.length);
   new DataView(msg.buffer).setUint32(0, header.length, true);
   msg.set(header, 4);
@@ -269,6 +281,8 @@ async function connect() {
 async function openStage() {
   if (S.view === 'stage') return;
   S.reused = false;
+  // the face check's distance, for the dot test's errors in degrees (none when it was skipped)
+  S.distanceMm = pre.gate.samples.length ? summarize(pre.gate.samples, pre.gate.lights).distance_mm : null;
   await enterStage();
   try {
     await connect();
@@ -314,6 +328,7 @@ async function resumeLive() {
   const saved = savedCalibration();
   if (!saved) return pre.openCamera();
   S.reused = true;
+  S.distanceMm = null; // no face check this time: the server assumes 60 cm
   await enterStage(); // full screen first, while the click still counts as a user action
   overlay.show({ title: 'Turning the camera on…', text: '' });
   const cam = store.get('camera', {});
@@ -429,6 +444,8 @@ function showCalibrated(r) {
 function startLive() {
   S.stage = 'live';
   overlay.hide();
+  stopTest();
+  test.values = null;
   Object.assign(stats, { start: performance.now(), frames: 0, ok: 0, blink: 0, no_face: 0 });
   const preview = el('div', { class: 'preview mirrored' });
   const v = el('video', { playsinline: '', muted: '', autoplay: '' });
@@ -439,6 +456,78 @@ function startLive() {
   $('#est-panel-video').replaceChildren(preview);
   stageParts({ banner: true, panel: S.panel, keys: true });
   renderLive();
+  renderScores();
+}
+
+// -- the dot test: one dot in each tile, scored by the server as the Results page scores a recording
+
+const shuffled = (n) => {
+  const a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+async function refreshScores() {
+  if (!link.ws) return;
+  const run = test.run;
+  const r = await link.request({ type: 'test_score' }, 'test_score');
+  if (r.values && run === test.run) { // not from a test stopped meanwhile
+    test.values = r.values;
+    test.frames = r.frames;
+    renderScores();
+  }
+}
+
+async function runTest() {
+  const run = ++test.run;
+  const n = S.testPlan.targets.length;
+  Object.assign(test, { running: true, order: shuffled(n), step: -1, values: null, frames: 0 });
+  link.command({ type: 'start_test', targets: S.testPlan.targets, distance_mm: S.distanceMm });
+  test.timer = setInterval(refreshScores, 1000);
+  for (let k = 0; k < n; k++) {
+    test.step = k;
+    test.t0 = performance.now();
+    renderLive();
+    renderScores();
+    await new Promise((r) => setTimeout(r, S.testPlan.dwell_ms));
+    if (test.run !== run || !test.running) return; // stopped, or a new test began
+  }
+  test.step = -1;
+  clearInterval(test.timer);
+  await waitFor(() => !link.inFlight, 3000); // the last frames of the last dot count too
+  await refreshScores();
+  if (test.run !== run) return;
+  test.running = false;
+  renderLive();
+  renderScores();
+}
+
+/** Stops a running test; its partial numbers are dropped (they would cover only some tiles). */
+function stopTest() {
+  if (!test.running) return;
+  test.run += 1;
+  test.running = false;
+  test.step = -1;
+  test.values = null;
+  clearInterval(test.timer);
+}
+
+/** The Results page's measures on the panel: "—" until a dot test has scored them. */
+function renderScores() {
+  const n = S.testPlan?.targets.length || 9;
+  $('#est-scores').replaceChildren(...S.metrics.map((m) => el('div', { title: `${m.label}: ${m.help}` },
+    el('dt', { text: m.short }), el('dd', { text: fmtMetric(m, test.values?.[m.id] ?? null) }))));
+  $('#est-scores-note').textContent = test.running
+    ? `Dot test, dot ${Math.max(1, test.step + 1)} of ${n}: the numbers so far.`
+    : test.values ? `From the dot test (${test.frames} frames scored), measured as on the Results page.`
+      : `Press T for a dot test: a dot in each tile, about ${Math.round((n * (S.testPlan?.dwell_ms || 2000)) / 1000)} s. `
+        + 'It fills these in, measured as on the Results page.';
+  // the panel moves away from a test dot in the right-hand column
+  const dotCol = test.running && test.step >= 0 ? test.order[test.step] % 3 : -1;
+  $('#est-panel').classList.toggle('left', dotCol === 2);
 }
 
 function renderLive() {
@@ -449,13 +538,16 @@ function renderLive() {
   sub.textContent = m.status === 'no_face' ? 'Your face is not visible to the camera.'
     : m.status === 'blink' ? 'Eyes closed.'
       : off ? 'The estimate is off the screen. If you are looking at the screen, press C to calibrate again.'
-        : 'Test it: look at a ring. It turns green when the dot reaches it.';
+        : test.running ? `Dot test: look at the dot (${Math.max(1, test.step + 1)} of ${S.testPlan.targets.length}). Its tile turns green when the estimate is in it.`
+          : test.values ? 'Dot test done: the scores are on the panel. Look anywhere, or press T to test again.'
+            : 'Look anywhere: the tile the estimate is in lights up. Press T for a dot test.';
   const status = $('#est-status');
   status.textContent = { ok: 'Tracking', blink: 'Blink', no_face: 'No face' }[m.status] || '…';
   status.className = `badge ${m.status === 'ok' ? 'ok' : 'bad'}`;
   const secs = (performance.now() - stats.start) / 1000;
   $('#est-speed').textContent = `${secs > 0 ? round(stats.frames / secs, 0) : 0} estimates a second · ${link.device || ''}`;
-  $('#est-keys').innerHTML = `<kbd>S</kbd> smoothing ${S.smoothing ? 'on' : 'off'} · <kbd>H</kbd> ${S.panel ? 'hide' : 'show'} camera · `
+  $('#est-keys').innerHTML = `<kbd>T</kbd> ${test.running ? 'stop the dot test' : 'dot test'} · `
+    + `<kbd>S</kbd> smoothing ${S.smoothing ? 'on' : 'off'} · <kbd>H</kbd> ${S.panel ? 'hide' : 'show'} panel · `
     + '<kbd>C</kbd> calibrate again · <kbd>Esc</kbd> stop';
 }
 
@@ -473,6 +565,41 @@ function dot(x, y, r, fill, stroke) {
     ctx.lineWidth = 2;
     ctx.strokeStyle = stroke;
     ctx.stroke();
+  }
+}
+
+/** The tile (0–8, row by row from the top left) of a point in screen fractions, or -1 off the
+ *  screen: the same thirds as the Results page's tile measure (metrics/direction.py). */
+function tileOf(x, y) {
+  if (!(x >= 0 && x < 1 && y >= 0 && y < 1)) return -1;
+  return 3 * Math.floor(3 * y) + Math.floor(3 * x);
+}
+
+/** The 3 × 3 tiles: the estimate's tile lit (green when it is the test dot's tile), the dot's outlined. */
+function drawTiles(W, H, got, want) {
+  const tw = W / 3;
+  const th = H / 3;
+  const at = (i) => [(i % 3) * tw, Math.floor(i / 3) * th];
+  if (got >= 0) {
+    const [x, y] = at(got);
+    ctx.fillStyle = want >= 0 && got === want ? 'rgba(30,158,116,0.45)' : 'rgba(255,159,28,0.16)';
+    ctx.fillRect(x, y, tw, th);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const k of [1, 2]) {
+    ctx.moveTo(k * tw, 0);
+    ctx.lineTo(k * tw, H);
+    ctx.moveTo(0, k * th);
+    ctx.lineTo(W, k * th);
+  }
+  ctx.stroke();
+  if (want >= 0) {
+    const [x, y] = at(want);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 1.5, y + 1.5, tw - 3, th - 3);
   }
 }
 
@@ -499,17 +626,12 @@ function draw() {
   if (S.stage === 'live') {
     const m = S.latest || {};
     const g = m.status === 'ok' ? (S.smoothing ? m.smooth : m.gaze) : null;
-    const err = S.calibration ? S.calibration.heldout_error_px : 0;
-    const hit = Math.max(25 * ppm, 0.8 * err); // within 2.5 cm or the measured accuracy
-    for (const [rx, ry] of TEST_RINGS) {
-      const on = g && Math.hypot(g[0] * W - rx * W, g[1] * H - ry * H) < hit;
-      ctx.beginPath();
-      ctx.arc(rx * W, ry * H, 12 * ppm, 0, 2 * Math.PI);
-      ctx.fillStyle = on ? 'rgba(30,158,116,0.55)' : 'rgba(255,255,255,0.06)';
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = on ? '#3ddc97' : 'rgba(255,255,255,0.45)';
-      ctx.stroke();
+    const dotXY = test.running && test.step >= 0 ? S.testPlan.targets[test.order[test.step]] : null;
+    drawTiles(W, H, g ? tileOf(g[0], g[1]) : -1, dotXY ? tileOf(dotXY[0], dotXY[1]) : -1);
+    if (dotXY) {
+      const e = performance.now() - test.t0;
+      const r = Math.max(4, S.plan.radius_mm * ppm) * shrinkFactor(e, S.plan.shrink_ms);
+      drawTarget(ctx, dotXY[0] * W, dotXY[1] * H, r, { profile: 'adult', tMs: e }); // as the recorder draws it
     }
     const clamp = (v, hi) => Math.min(hi, Math.max(0, v));
     if (g && S.smoothing && m.gaze) dot(clamp(m.gaze[0] * W, W), clamp(m.gaze[1] * H, H), 4, 'rgba(230,230,230,0.8)');
@@ -546,7 +668,8 @@ window.addEventListener('keydown', (e) => {
   if (S.stage === 'intro' && k === ' ' && S.latest?.ready) runDots();
   else if (S.stage === 'failed' && k === ' ') showIntro();
   else if (S.stage === 'calibrated' && k === ' ') startLive();
-  else if (['calibrated', 'live'].includes(S.stage) && k === 'c') { S.reused = false; showIntro(); }
+  else if (S.stage === 'live' && k === 't') { if (test.running) stopTest(); else runTest(); renderLive(); renderScores(); }
+  else if (['calibrated', 'live'].includes(S.stage) && k === 'c') { stopTest(); S.reused = false; showIntro(); }
   else if (S.stage === 'live' && k === 's') { S.smoothing = !S.smoothing; renderLive(); }
   else if (S.stage === 'live' && k === 'h') { S.panel = !S.panel; stageParts({ banner: true, panel: S.panel, keys: true }); renderLive(); }
 });
@@ -558,6 +681,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 
 function finish(reason) {
   const wasLive = S.stage === 'live';
+  stopTest();
   S.stage = null;
   calib.running = false;
   stopPump();
@@ -576,6 +700,8 @@ function finish(reason) {
     ['Face and eyes tracked', stats.frames ? `${Math.round((100 * stats.ok) / stats.frames)} %` : '–'],
     ['Accuracy', r ? `about ${(r.heldout_error_px / pxPerMm() / 10).toFixed(1)} cm` : '–'],
     ['Calibration', r ? `${r.method}${S.reused ? ' (kept from last time)' : ''}` : '–'],
+    ['Dot test', test.values ? S.metrics.filter((m) => ['error_mm', 'tile_accuracy', 'direction_accuracy'].includes(m.id))
+      .map((m) => `${m.short} ${fmtMetric(m, test.values[m.id])}`).join(', ') : 'not run'],
     ['Model', `BlazeGaze on ${link.device || '?'}`],
   ] : [];
   $('#done-summary').replaceChildren(
@@ -595,9 +721,16 @@ $('#done-again').addEventListener('click', async () => {
   await pre.openAlign();
 });
 
-// Leaving or hiding the page turns the camera off.
+// Leaving or hiding the page turns the camera off. A page hidden for only a moment is not "left":
+// going full screen on macOS hides it for a few milliseconds while the window moves to its own
+// Space, which used to turn the camera off the instant calibration started.
+const HIDDEN_GRACE_MS = 1500;
+let hiddenTimer = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && camera.stream) finish('hidden');
+  clearTimeout(hiddenTimer);
+  if (document.hidden && camera.stream) {
+    hiddenTimer = setTimeout(() => { if (document.hidden && camera.stream) finish('hidden'); }, HIDDEN_GRACE_MS);
+  }
 });
 window.addEventListener('pagehide', () => {
   link.close();
@@ -623,6 +756,8 @@ async function init() {
     return;
   }
   S.plan = status.calibration;
+  S.testPlan = status.test;
+  S.metrics = status.metrics;
   const saved = savedCalibration();
   if (saved) showResume(saved);
   else await pre.openCamera();

@@ -4,7 +4,7 @@
 // pipeline's own metric code; this page only takes medians across recordings and differences.
 
 import { api } from './api.js';
-import { $, el, median, params } from './util.js';
+import { $, el, fmtMetric as fmt, median, params } from './util.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const S = { data: null, a: 'blazegaze_offset', b: 'landmark_ridge', metric: 'error_mm', resizeQueued: false };
@@ -23,14 +23,6 @@ function value(row, est, metricId) {
 function unavailableReason(row, est) {
   const r = row.results?.[est];
   return r && !r.available ? r.reason : '';
-}
-
-/** A value in display units: "13.2 mm", "1.15°", "91 %", "0.89". */
-function fmt(m, v) {
-  if (v == null) return '—';
-  const s = (m.pct ? v * 100 : v).toFixed(m.digits);
-  if (!m.unit) return s;
-  return m.unit === '°' ? `${s}°` : `${s} ${m.unit}`;
 }
 
 function unitWord(m) {

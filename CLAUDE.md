@@ -77,15 +77,20 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   refused during a recording), `estimator.py` (the Real-Time Estimator's `GET /api/estimator` status
   and calibration plan (the adult protocol's calibration block) and `WS /api/estimator/stream`: the
   page sends JPEG frames, the server runs `models/blazegaze/live.py` on them and saves nothing;
-  refused during a recording; needs torch), `static/` (vanilla JS ES modules, **no build step**:
+  `LiveTest` scores the live dot test with the pipeline's own `spatial_measures` /
+  `direction_measures` and the Results page's settings, read out by `viewer/metrics.headline_values`
+  (the one read-out of `COMPARE_METRICS`, shared with Results); refused during a recording; needs
+  torch), `static/` (vanilla JS ES modules, **no build step**:
   `css/app.css` (the one design system for every page, viewer included; one colour per step:
   `step-record` / `step-viewer` / `step-results` on a page's `<body>` or on a button that leads to that step; `step-estimator`, navy, for the Real-Time Estimator), `fonts/` (Baloo 2 headings +
   Nunito text, OFL, self-hosted), `favicon.svg` (shared by every page), `home.html` + `home.js` home page (`eye.js`: the drawing's eye follows the cursor; `dots.js`: soft dots drift behind the page), `record.html` + `main.js` recorder flow, `precheck.js`
   (the Camera and Face check steps, shared by the recorder and the estimator; both pages carry the
   same markup for them, pinned by `tests/test_estimator.py`), `estimator.html` + `estimator.js`
-  (camera and face check → 9 calibration dots → live dot; the last calibration is kept in the
+  (camera and face check → 9 calibration dots → live dot over the 3 × 3 tiles, T runs the dot test
+  and its 9 numbers fill the panel; the last calibration is kept in the
   browser's storage and, when made on the same screen, offered first to go straight to live; the
-  browser owns the camera and stops it when the page finishes, is hidden or is left), `head.js`
+  browser owns the camera and stops it when the page finishes, is left, or stays hidden for 1.5 s —
+  going full screen on macOS hides the page for a few ms, which must not count), `head.js`
   head-position guard (reference after the first card, re-check after each card/pause), `camera.js` capture, `face.js` gate/QC, `player.js` stimulus, `draw.js`,
   `audio.js`, `api.js`, `encoder.worker.js`).
   Also stage 1: `src/eyegaze/preprocess/` — `labels.py` (labels from stimulus log), `face.py`

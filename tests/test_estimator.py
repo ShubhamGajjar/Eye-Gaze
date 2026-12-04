@@ -1,4 +1,5 @@
-"""The Real-Time Estimator: page, status, frame format, calibration choice and the WebSocket.
+"""The Real-Time Estimator: page, status, frame format, calibration choice, the live dot test's
+scores and the WebSocket.
 
 No test opens a camera: the WebSocket test sends a plain grey JPEG (no face)."""
 
@@ -14,10 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from eyegaze.collect.assets import asset_file, blazegaze_model_path, face_model_path
-from eyegaze.collect.estimator import BUSY, split_frame
+from eyegaze.collect.estimator import BUSY, LiveTest, dot_test_plan, split_frame
 from eyegaze.collect.server import create_app
 from eyegaze.config import get_paths
 from eyegaze.models.blazegaze.live import OneEuro, choose_calibration
+from eyegaze.viewer.api import read_settings, settings_path
+from eyegaze.viewer.metrics import COMPARE_METRICS
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "eyegaze" / "collect" / "static"
 FACE_MODEL = face_model_path(get_paths().cache, download=False)
@@ -65,6 +68,31 @@ def test_frame_message_format_round_trips():
     assert header_out == {"t_ms": 12.5, "dot": 3} and jpeg == b"JPEGDATA"
 
 
+def test_live_dot_test_scores_like_a_recording():
+    # The dot test's numbers come from the pipeline's own metric functions, as on the Results page.
+    # A known estimate: 10 mm right of every dot, reaching each new dot 150 ms after it appears.
+    plan = dot_test_plan({"settle_ms": 500})
+    W, H, ppm = 1500.0, 1000.0, 5.0  # a 300 × 200 mm screen
+    test = LiveTest(plan["targets"], (W, H), (W / ppm, H / ppm), 600, read_settings(settings_path(get_paths())))
+    t, prev = 0.0, None
+    for dot in (4, 0, 8, 2, 6, 1, 7, 3, 5):
+        start = t
+        while t < start + plan["dwell_ms"]:
+            x, y = plan["targets"][prev if prev is not None and t - start < 150 else dot]
+            test.add(t, dot, t - start >= plan["settle_ms"], {"status": "ok", "gaze": [x + 10 * ppm / W, y]})
+            t += 1000 / 30
+        prev = dot
+    v = test.score()["values"]
+    assert set(v) == {m["id"] for m in COMPARE_METRICS}
+    assert v["error_mm"] == pytest.approx(10.0) and v["error_deg"] == pytest.approx(np.degrees(np.arctan2(10, 600)))
+    assert v["tile_accuracy"] == v["direction_accuracy"] == 1.0
+    assert v["tile_kappa"] == pytest.approx(1.0) and v["direction_kappa"] == pytest.approx(1.0)
+    assert v["precision_deg"] == pytest.approx(0.0, abs=1e-9) and v["data_loss"] == 0.0
+    # halfway is crossed between the samples 133 and 167 ms after the jump, which is half a frame
+    # before the first frame showing the new dot: about 150 + 17 ms
+    assert 160 <= v["onset_lag_ms"] <= 172
+
+
 def test_camera_and_face_check_markup_is_the_recorders():
     """Both pages run the same steps (js/precheck.js), so their markup must not drift apart."""
     def section(page, sid):
@@ -89,6 +117,10 @@ def test_page_and_status(paths):
     assert plan["block"] == "calibration_9pt" and len(plan["targets"]) == 9
     assert sorted(map(tuple, np.round(plan["targets"], 2).tolist())) == sorted(map(tuple, np.round(TARGETS, 2).tolist()))
     assert plan["dwell_ms"] == [1000] * 9 and plan["settle_ms"] == 500 and plan["shrink_ms"] == 400
+    # the live dot test: one dot in the middle of each 3 × 3 tile, scored with the Results page's measures
+    assert sorted(map(tuple, np.round(s["test"]["targets"], 3).tolist())) == sorted(
+        (round(x / 6, 3), round(y / 6, 3)) for x in (1, 3, 5) for y in (1, 3, 5))
+    assert [m["id"] for m in s["metrics"]] == [m["id"] for m in COMPARE_METRICS]
     if s["state"] == "ready":
         assert client.post("/api/sessions", json=_body()).status_code == 200  # a recording is now open
         busy = client.get("/api/estimator").json()
@@ -126,6 +158,15 @@ def test_stream_answers_every_frame(paths):
         header = json.dumps({"t_ms": 1200, "dot": None}).encode()
         ws.send_bytes(struct.pack("<I", len(header)) + header + b"not a jpeg")
         assert ws.receive_json()["status"] == "error"
+        # a dot test with no face in view: every number is unknown, none is guessed
+        ws.send_text(json.dumps({"type": "start_test", "targets": [[0.5, 0.5]], "distance_mm": 600}))
+        header = json.dumps({"t_ms": 1300, "dot": None, "test": [0, True]}).encode()
+        ws.send_bytes(struct.pack("<I", len(header)) + header + grey)
+        assert ws.receive_json()["status"] == "no_face"
+        ws.send_text(json.dumps({"type": "test_score"}))
+        r = ws.receive_json()
+        assert r["type"] == "test_score" and r["frames"] == 0 and set(r["values"]) == {m["id"] for m in COMPARE_METRICS}
+        assert all(v is None for v in r["values"].values())
         ws.send_text(json.dumps({"type": "calibrate", "targets": TARGETS.tolist()}))
         r = ws.receive_json()
         assert r["type"] == "calibration" and r["ok"] is False and "only 0 of the 9 dots" in r["error"]

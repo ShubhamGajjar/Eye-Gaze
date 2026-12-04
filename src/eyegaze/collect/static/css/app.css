@@ -391,6 +391,16 @@ body > #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity
 .est-panel .preview { border-radius: var(--r-s); }
 .est-panel-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.8125rem; }
 .est-keys { position: absolute; left: 1rem; bottom: 1rem; z-index: 2; margin: 0; color: #e6e6e6; font-size: 0.9375rem; }
+/* during the dot test the panel moves left, away from a dot in the right-hand column */
+.est-panel.left { right: auto; left: 1rem; }
+.est-panel.left ~ .est-keys { left: auto; right: 1rem; }
+/* the Results page's measures, from the dot test */
+.est-scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15rem 1rem; margin: 0.6rem 0 0;
+  padding-top: 0.5rem; border-top: 2px solid var(--line); font-size: 0.8125rem; }
+.est-scores div { display: flex; justify-content: space-between; gap: 0.5rem; cursor: help; }
+.est-scores dt { color: var(--muted); font-weight: 700; }
+.est-scores dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.est-scores-note { margin: 0.4rem 0 0; font-size: 0.75rem; line-height: 1.35; color: var(--muted); }
 .est-big { font-family: var(--display); font-size: 2.75rem !important; font-weight: 800; line-height: 1.1; margin: 0.25rem 0 0.5rem; }
 
 /* -- head-position guard ("move back to where you were") ---------------------------------------- */

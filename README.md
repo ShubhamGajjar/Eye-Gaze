@@ -20,8 +20,10 @@ uv run eyegaze                   # opens the app at http://localhost:8765: Recor
 ```
 
 **Real-Time Estimator** (the gaze model live on whoever sits at the webcam): a page of the app,
-with Record's camera and face check, then 9 dots to calibrate, then a dot follows your eyes. It
-runs the same BlazeGaze as the Viewer and Results, so it needs `uv sync --extra train` (PyTorch).
+with Record's camera and face check, then 9 dots to calibrate, then a dot follows your eyes over
+the screen's 3 × 3 tiles. Press **T** for a dot test (a dot in each tile, about 18 s): it scores
+the live estimate with the same 9 measures and settings as the Results page. It runs the same
+BlazeGaze as the Viewer and Results, so it needs `uv sync --extra train` (PyTorch).
 The camera is on only while that page uses it. No video is saved; the last calibration is kept in
 the browser, so next time you can skip straight to the live estimate. Recordings come from **Record**.
 

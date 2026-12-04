@@ -76,3 +76,12 @@ export function el(tag, attrs = {}, ...children) {
   for (const c of children) node.append(c);
   return node;
 }
+
+/** One of the Results page's measures (``COMPARE_METRICS``) in display units: "13.2 mm", "1.15°",
+ *  "91 %", "0.89"; "—" when unknown. Used by Results and the Real-Time Estimator's dot test. */
+export function fmtMetric(m, v) {
+  if (v == null) return '—';
+  const s = (m.pct ? v * 100 : v).toFixed(m.digits);
+  if (!m.unit) return s;
+  return m.unit === '°' ? `${s}°` : `${s} ${m.unit}`;
+}

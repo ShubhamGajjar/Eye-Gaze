@@ -1,4 +1,5 @@
 """Drives the real recorder in Chrome with a fake camera: page → WebSocket → disk → validate.
+Also checks when the Real-Time Estimator turns its camera off.
 
 Opt-in:  uv sync --group e2e  then  uv run pytest -m browser
 Uses the installed Google Chrome (no browser download). The fake camera shows a test
@@ -76,3 +77,45 @@ def test_quick_check_records_a_valid_session(server):
     report = validate_session(folder)
     assert report.ok, report.format()
     assert report.stats["frames"] > 300
+
+
+# Counts the camera tracks the page opened, and lets the test say whether the page is hidden.
+_ESTIMATOR_INIT = """() => {
+  const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  window.__tracks = [];
+  navigator.mediaDevices.getUserMedia = async (c) => { const s = await gum(c); window.__tracks.push(...s.getTracks()); return s; };
+  window.__hidden = false;
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hidden });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__hidden ? 'hidden' : 'visible') });
+  window.__setHidden = (h) => { window.__hidden = h; document.dispatchEvent(new Event('visibilitychange')); };
+}"""
+_LIVE_TRACKS = "() => window.__tracks.filter((t) => t.readyState === 'live').length"
+
+
+def test_estimator_camera_survives_a_blink_of_hidden_but_not_leaving(server):
+    # Going full screen on macOS hides the page for a few ms (recordings PHSLW1 and PT6CJH logged
+    # hidden -> visible 8-9 ms apart). That must not count as leaving: it turned the camera off the
+    # moment "Start calibrating" went full screen. Really leaving (hidden for good) still does.
+    pytest.importorskip("torch")  # the estimator is only offered with torch installed
+    url, _ = server
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True,
+                                    args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        page = browser.new_page(viewport={"width": 1512, "height": 982})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"({_ESTIMATOR_INIT})()")
+        page.goto(f"{url}/estimator")
+        page.wait_for_function(f"window.__eyegaze?.view === 'camera' && ({_LIVE_TRACKS})() > 0", timeout=20_000)
+
+        page.evaluate("async () => { __setHidden(true); await new Promise((r) => setTimeout(r, 9)); __setHidden(false); }")
+        page.wait_for_timeout(2500)
+        after_blink = page.evaluate(f"() => [window.__eyegaze.view, ({_LIVE_TRACKS})()]")
+
+        page.evaluate("() => __setHidden(true)")
+        page.wait_for_function(f"window.__eyegaze.view === 'done' && ({_LIVE_TRACKS})() === 0", timeout=10_000)
+        title = page.text_content("#done-title")
+        browser.close()
+    assert not errors, errors
+    assert after_blink[0] == "camera" and after_blink[1] > 0, after_blink
+    assert title == "The camera was turned off"

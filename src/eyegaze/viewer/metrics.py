@@ -242,6 +242,22 @@ COMPARE_METRICS: list[dict[str, Any]] = [
 ]
 
 
+def headline_values(spatial: list[dict[str, Any]], direction: dict[str, Any], tiles: dict[str, Any]) -> dict[str, Any]:
+    """``COMPARE_METRICS`` read from the metric functions' own output (``spatial_measures`` rows and
+    ``direction_measures`` for thirds and for tiles), never recomputed. Also used by the Real-Time
+    Estimator's dot test (``collect/estimator.py``), so live and Results give the same numbers."""
+    sp = {(r["scope"], r["metric"]): r.get("value") for r in spatial}
+    return {
+        "error_mm": sp.get(("evaluation", "error_mm_median")),
+        "error_deg": sp.get(("evaluation", "error_deg_median")),
+        "tile_accuracy": tiles.get("accuracy"), "direction_accuracy": direction.get("accuracy"),
+        "tile_kappa": tiles.get("kappa"), "direction_kappa": direction.get("kappa"),
+        "precision_deg": sp.get(("evaluation", "precision_rms_s2s_deg")),
+        "onset_lag_ms": sp.get(("dot onsets", "onset_lag_ms")),
+        "data_loss": sp.get(("evaluation", "data_loss")),
+    }
+
+
 def compare_session(session: Session, derived: Derived | None, settings: MeasureSettings) -> dict[str, Any]:
     """Every estimator's headline numbers for one session (``COMPARE_METRICS``), JSON-safe."""
     out: dict[str, Any] = {}
@@ -250,18 +266,8 @@ def compare_session(session: Session, derived: Derived | None, settings: Measure
         if not m["available"]:
             out[est] = {"available": False, "reason": m["reason"]}
             continue
-        sp = {(r["scope"], r["metric"]): r.get("value") for r in m["spatial"]}
-        d, t = m["direction"], m["tiles"]
-        values = {
-            "error_mm": sp.get(("evaluation", "error_mm_median")),
-            "error_deg": sp.get(("evaluation", "error_deg_median")),
-            "tile_accuracy": t.get("accuracy"), "direction_accuracy": d.get("accuracy"),
-            "tile_kappa": t.get("kappa"), "direction_kappa": d.get("kappa"),
-            "precision_deg": sp.get(("evaluation", "precision_rms_s2s_deg")),
-            "onset_lag_ms": sp.get(("dot onsets", "onset_lag_ms")),
-            "data_loss": sp.get(("evaluation", "data_loss")),
-        }
-        out[est] = {"available": True, "variant": m["model"]["variant"],
-                    "frames": sp.get(("evaluation", "frames")), "values": values}
+        frames = next((r.get("value") for r in m["spatial"] if (r["scope"], r["metric"]) == ("evaluation", "frames")), None)
+        out[est] = {"available": True, "variant": m["model"]["variant"], "frames": frames,
+                    "values": headline_values(m["spatial"], m["direction"], m["tiles"])}
     return clean(out)
 
