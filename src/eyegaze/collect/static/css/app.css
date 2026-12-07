@@ -206,7 +206,7 @@ table.sessions td:last-child, table.sessions th:last-child { text-align: right; 
 .banner { padding: 0.85rem 1.1rem; border-radius: var(--r-s); background: var(--warn-bg); color: var(--warn);
   border: 2px solid var(--sun-tint); font-weight: 700; margin-bottom: 1rem; }
 
-/* -- home: what it does with a few numbers, the three steps, then the Real-Time Estimator ----------- */
+/* -- home: what it does with a few numbers, the three steps, the Real-Time Estimator, then the film -- */
 .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 2rem 3rem; margin: 0.5rem 0 1rem; }
 .hero-text { flex: 3 1 480px; min-width: 0; }
 .hero h1 { font-size: clamp(1.875rem, 3vw, 2.625rem); }
@@ -277,6 +277,9 @@ table.sessions td:last-child, table.sessions th:last-child { text-align: right; 
   40%, 50% { transform: translate(86%, 13%); }  60%, 70% { transform: translate(85%, 83%); }
   80%, 90% { transform: translate(13%, 86%); }  100% { transform: translate(50%, 50%); }
 }
+/* The project film at the foot of the page (static/media/eye-gaze.mp4): the video in a white card. */
+.film { margin: 0; padding: 12px; background: var(--surface); border: 2px solid var(--edge); border-radius: var(--r-l); }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r); background: var(--paper); }
 .bars { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 0.15rem 0.75rem; font-size: 1rem; }
 .bars .bar-label { font-weight: 700; }
 .bars .bar-value { font-family: var(--display); font-size: 1.5rem; font-weight: 800; line-height: 1.2; color: var(--muted); white-space: nowrap; }

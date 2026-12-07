@@ -242,6 +242,8 @@ Thumbs.db
 *.h5
 *.mat
 *.zip
+# ...except the home page's project film: drawn faces, no participant footage.
+!src/eyegaze/collect/static/media/eye-gaze.mp4
 
 # Local config and secrets
 configs/paths.local.yaml

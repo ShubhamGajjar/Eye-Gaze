@@ -59,7 +59,8 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
 4 testing and evaluation → 5 tuning**. New code goes in the folder of its stage.
 
 - One app (`uv run eyegaze`): `/` home page (a few totals under the headline, the Record / Viewer /
-  Results cards and a Real-Time Estimator band with its state from `/api/estimator`), `/record` recorder, `/viewer/` session
+  Results cards, a Real-Time Estimator band with its state from `/api/estimator`, and the project film,
+  `static/media/eye-gaze.mp4` with its poster, the one video in git), `/record` recorder, `/viewer/` session
   viewer (with every recording listed at the bottom, `#recordings`, each with its checks and next
   step; `?annotate=1` on a viewer link starts annotating), `/results` every annotated recording scored with
   every estimator side by side (`results.html` + `results.js`, data from `/api/view/compare` →
@@ -180,7 +181,9 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
 ## Rules
 
 - **Git: never push.** Don't commit unless asked. Never commit recordings, frames, video,
-  model files or `kaggle.json` (`.gitignore` covers `data/`, `*.mp4`, `*.task`, ...).
+  model files or `kaggle.json` (`.gitignore` covers `data/`, `*.mp4`, `*.task`, ...). The one
+  exception is the home page's project film, `static/media/eye-gaze.mp4` (drawn faces, no
+  participant footage), let in by name in `.gitignore`.
 - **Consent is enforced in code** (`contracts/session.py: check_consent`, `export/kaggle.py`):
   recording consent required; minors need guardian consent + assent and are never public;
   `team_only` never exported. Don't weaken these. Never upload to Kaggle from code — the
