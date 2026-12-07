@@ -50,6 +50,7 @@ class MeasureSettings:
     min_look_ms: float = 200.0
     max_sample_gap_ms: float = 50.0
     latency_requires_start_on: str = "distractor"
+    dot_aoi_radius_deg: float = 3.0  # dot trials: "on the dot" = within this visual angle of its centre
     per_metric: dict[str, dict[str, Any]] = field(default_factory=dict)
     spatial: SpatialSettings = field(default_factory=SpatialSettings)
     direction: DirectionSettings = field(default_factory=DirectionSettings)
@@ -79,6 +80,12 @@ class MeasureSettings:
             ("latency search", f"[anchor, anchor + {self.window_ms[1]:g} ms), cut at the trial end"),
             ("minimum coverage for eligibility", f"{self.min_coverage:g}"),
             ("minimum look duration", f"{self.min_look_ms:g} ms of continuous target time"),
+            ("looks and shifts", f"a look starts with {self.min_look_ms:g} ms on the target and ends only when the "
+                                 f"gaze is off it for {self.min_look_ms:g} ms; a shift is a change between on and "
+                                 "off the target (the stretch the trial starts in counts whatever its length)"),
+            ("dot trials", f"each dot outside the calibration block, from its onset to the next dot; on the dot "
+                           f"= within {self.dot_aoi_radius_deg:g}° of its centre at the session's median viewing "
+                           "distance; the trial must start off the dot for latency"),
             ("maximum sample gap", f"{self.max_sample_gap_ms:g} ms"),
             ("latency trial rule", f"trial must start on the {self.latency_requires_start_on}"),
             ("direction classes", "left / centre / right third of the screen, or off-screen; boundary margin "
@@ -139,6 +146,8 @@ def check_settings(s: MeasureSettings, where: str = "settings") -> None:
 
     if s.latency_requires_start_on not in LATENCY_START_RULES:
         raise ValueError(f"{where}: latency_requires_start_on must be one of {list(LATENCY_START_RULES)}")
+    if not 0.0 < s.dot_aoi_radius_deg < 45.0:
+        raise ValueError(f"{where}: dot_aoi_radius_deg must be between 0 and 45 degrees")
     if s.statistics.min_participants < 2:
         raise ValueError(f"{where}: statistics.min_participants must be at least 2")
     if s.spatial.onset_stable_samples < 1 or s.spatial.onset_min_jumps < 1 or not 0.0 <= s.spatial.lag_min_r <= 1.0:

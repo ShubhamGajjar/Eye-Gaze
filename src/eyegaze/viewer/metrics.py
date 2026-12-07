@@ -6,7 +6,8 @@ the session has BlazeGaze features (``eyegaze blazegaze``), else the ``landmark_
 It is scored against the displayed dots with ``metrics/cv.py`` (error, bias, precision, data loss,
 dot-onset lag), ``metrics/direction.py`` (left / centre / right agreement, Cohen's κ; and the same
 on a 3 × 3 grid of tiles, ``tiles`` — viewer only for now, not yet a row in the report) and
-``metrics/psycho.py`` (looking-time measures per picture trial), with the demonstration settings in
+``metrics/psycho.py`` (looking-time measures per picture trial, and per dot on every recording:
+``dot_measures``), with the demonstration settings in
 ``configs/metrics/demonstration.yaml`` — the same numbers as that variant's rows in
 ``eyegaze evaluate`` (``configs/experiments/recorded_sessions.yaml`` lists the same specs).
 
@@ -29,6 +30,7 @@ from eyegaze.data.derived import Derived
 from eyegaze.data.sessions import Session
 from eyegaze.evaluation.analysis.compare import compare_measures
 from eyegaze.evaluation.events import (
+    dot_trials_from_session,
     known_time,
     sample_states,
     trial_timeline,
@@ -42,7 +44,7 @@ from eyegaze.evaluation.metrics.direction import (
     direction_measures,
     near_boundary,
 )
-from eyegaze.evaluation.metrics.psycho import measure_trial
+from eyegaze.evaluation.metrics.psycho import OK, measure_trial
 from eyegaze.evaluation.metrics.settings import MeasureSettings
 from eyegaze.evaluation.runner import build_prediction
 from eyegaze.models.base import SessionInputs
@@ -114,6 +116,46 @@ def frame_notes(labels: pd.DataFrame, ref_ok: np.ndarray, calibration: np.ndarra
     return note
 
 
+DOT_METRICS = ("dwell_target_ms", "prop_target", "latency_ms", "longest_look_ms", "look_count", "mean_look_ms",
+               "shift_count", "coverage")
+
+
+def dot_measures(session: Session, derived: Derived, trace: pd.DataFrame, settings: MeasureSettings,
+                 nominal_period_ms: float | None) -> dict[str, Any]:
+    """The looking measures on each dot (``events.dot_trials_from_session``), measured on the
+    estimate alone with the pipeline's ``measure_trial``, and their mean over the dots where the
+    value is known (trials → one value per session, each dot weighted equally, as the pipeline
+    averages trials within a person). A displayed dot says where to look, not where or when the
+    eyes went, so there is no reference value to compare with: the numbers describe the estimate,
+    read against what following the dots would give (one look and one shift per dot)."""
+    meta = session.meta
+    dist = pd.to_numeric(_col(derived.labels, "distance_mm", np.nan), errors="coerce")
+    distance_mm = float(dist.median()) if dist.notna().any() else (
+        meta.precheck.distance_mm if meta.precheck and meta.precheck.distance_mm else 600.0)
+    latency = float(derived.sync.get("display_latency_ms_used") or 0.0)
+    dots = dot_trials_from_session(session, settings.dot_aoi_radius_deg, distance_mm, latency)
+    W, H = meta.screen.width_css, meta.screen.height_css
+    rows = []
+    for d in dots:
+        ms = {m.metric: m for m in measure_trial(trace, d, settings, None, W, H, nominal_period_ms)}
+        rows.append({"trial": d.key, "block": d.block, "block_name": d.condition, "t_start_ms": d.t_start_ms,
+                     "t_end_ms": d.t_end_ms, "x_px": d.aois[0].cx, "y_px": d.aois[0].cy,
+                     "measures": {k: {"value": ms[k].value, "outcome": ms[k].outcome, "reason": ms[k].reason,
+                                      "detail": ms[k].detail}
+                                  for k in DOT_METRICS if k in ms}})
+    summary = {}
+    for k in DOT_METRICS:
+        vals = [r["measures"][k]["value"] for r in rows if r["measures"].get(k, {}).get("outcome") == OK]
+        outcomes: dict[str, int] = {}
+        for r in rows:
+            o = r["measures"].get(k, {}).get("outcome", "missing")
+            outcomes[o] = outcomes.get(o, 0) + 1
+        summary[k] = {"mean": float(np.mean(vals)) if vals else None, "n": len(vals), "outcomes": outcomes}
+    radius_mm = float(np.tan(np.radians(settings.dot_aoi_radius_deg)) * distance_mm)
+    return {"dots": len(rows), "radius_deg": settings.dot_aoi_radius_deg, "radius_mm": radius_mm,
+            "distance_mm": distance_mm, "min_look_ms": settings.min_look_ms, "summary": summary, "trials": rows}
+
+
 def session_metrics(session: Session, derived: Derived | None, settings: MeasureSettings,
                     estimator: str = "landmark_ridge") -> tuple[pd.DataFrame | None, dict[str, Any]]:
     """(per-frame columns keyed by ``frame_idx`` or None, JSON-safe session summary)."""
@@ -136,8 +178,8 @@ def session_metrics(session: Session, derived: Derived | None, settings: Measure
     except ValueError as exc:  # a malformed AOI layout
         trials, trials_note = [], f"looking-time measures unavailable: {exc}"
     if not trials and not trials_note:
-        trials_note = (f"No picture (AOI) trials in this session (protocol {meta.protocol.name}), so the "
-                       "looking-time measures (dwell, proportion on target, latency) are unavailable.")
+        trials_note = (f"No picture (AOI) trials in this session (protocol {meta.protocol.name}); the "
+                       "looking measures are given per dot instead.")
 
     # -- per frame -----------------------------------------------------------------------
     calibration = (_col(labels, "block_role", "").fillna("") == "calibration").to_numpy()
@@ -204,6 +246,7 @@ def session_metrics(session: Session, derived: Derived | None, settings: Measure
                             "condition": trial.condition, "target": trial.target,
                             "t_start_ms": trial.t_start_ms, "t_end_ms": trial.t_end_ms,
                             "rows": compare_measures(ref_m, pred_m)})
+    dots = dot_measures(session, derived, trace, settings, info.nominal_period_ms)
     model = {k: v for k, v in info.model.items() if k not in ("map", "affine")}
     summary = {
         "available": True, "estimator": estimator,
@@ -212,7 +255,7 @@ def session_metrics(session: Session, derived: Derived | None, settings: Measure
         "reference": "displayed dots", "claim": ref_info.claim,
         "settings_status": settings.status, "settings": [list(row) for row in settings.describe()],
         "spatial": spatial, "direction": direction, "tiles": tiles,
-        "behavioural": behavioural, "trials_note": trials_note,
+        "behavioural": behavioural, "trials_note": trials_note, "dots": dots,
     }
     return frames, clean(summary)
 

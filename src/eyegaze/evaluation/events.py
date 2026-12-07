@@ -5,6 +5,10 @@ layout (normalized centres and sizes), ``events.csv`` holds ``trial_start`` / ``
 the ``cue_on`` event that names the target AOI, and the anchor event (``cue_spoken`` by
 default). The target is the cued AOI; every other AOI in the layout is a distractor.
 
+Dot trials (``dot_trials_from_session``) give the same measures on every recording: each dot
+outside the calibration block is a trial from its onset (the anchor) until it is replaced or
+hidden, with one circular AOI around it and no distractor; off the dot is ``elsewhere``.
+
 A trace becomes a timeline of *states*: an AOI id, ``elsewhere`` (on screen, outside every
 AOI), ``offscreen``, ``blink``, ``track_fail`` (no face, low quality, model error) or
 ``no_data``. The last three are unknown time. Each sample covers ``[t_i, t_i + d_i)`` with
@@ -45,6 +49,19 @@ class AOI:
 
 
 @dataclass(frozen=True)
+class CircleAOI:
+    """Circular AOI in CSS px of the stimulus area: points closer than ``r`` to (cx, cy)."""
+
+    aoi_id: str
+    cx: float
+    cy: float
+    r: float
+
+    def contains(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return (x - self.cx) ** 2 + (y - self.cy) ** 2 < self.r**2
+
+
+@dataclass(frozen=True)
 class Trial:
     session_id: str
     participant_id: str
@@ -53,17 +70,19 @@ class Trial:
     condition: str
     t_start_ms: float
     t_end_ms: float
-    aois: tuple[AOI, ...]
+    aois: tuple[AOI | CircleAOI, ...]
     target: str | None
     anchor_event: str
     anchor_ms: float | None
     instructed: bool = True
     aborted: bool = False
     retry_of: int | None = None
+    kind: str = "aoi"  # "aoi": a picture trial with distractors; "dot": one dot, no distractor
+    segment: int | None = None  # dot trials: the segment that showed the dot
 
     @property
     def key(self) -> str:
-        return f"b{self.block}t{self.trial}"
+        return f"b{self.block}t{self.trial}" + (f"s{self.segment}" if self.segment is not None else "")
 
     @property
     def distractors(self) -> tuple[str, ...]:
@@ -76,7 +95,7 @@ class Trial:
             out.append(f"no {self.anchor_event!r} event logged for this trial")
         if self.target is None:
             out.append("no cue_on event names a target AOI")
-        elif not self.distractors:
+        elif not self.distractors and self.kind != "dot":
             out.append("the layout has no distractor AOI")
         return out
 
@@ -151,7 +170,65 @@ def trials_from_session(session: Any, anchor_event: str = "cue_spoken") -> list[
     return trials
 
 
-def sample_states(trace: pd.DataFrame, aois: Sequence[AOI], width_css: float, height_css: float) -> np.ndarray:
+DOT_TARGET = "dot"
+
+
+def dot_trials_from_session(session: Any, radius_deg: float, distance_mm: float,
+                            display_latency_ms: float = 0.0) -> list[Trial]:
+    """One trial per dot shown outside the calibration block (its frames fit the estimate).
+
+    From the stimulus log: the anchor is the first frame that draws the dot, the trial ends at
+    the frame that replaces or hides it (both ``+ display_latency_ms``, as in the labels). The
+    only AOI (``DOT_TARGET``) is a circle of ``radius_deg`` of visual angle around the dot's
+    centre at ``distance_mm`` from the screen; a dot interrupted by a pause is ``aborted``.
+    """
+    st = session.stimulus
+    if st.empty:
+        return []
+    W, H = float(session.meta.screen.width_css), float(session.meta.screen.height_css)
+    r_px = float(np.tan(np.radians(radius_deg)) * distance_mm * session.meta.screen.px_per_mm)
+    blocks = {int(b["index"]): b for b in session.schedule.get("blocks", [])}
+    from eyegaze.contracts.tables import TARGET_PHASES
+
+    ev, data = session.events, session.event_data
+    aborted = {(int(b), int(t)) for b, t, e, d in zip(pd.to_numeric(ev["block"], errors="coerce").fillna(-1),
+                                                      pd.to_numeric(ev["trial"], errors="coerce").fillna(-1),
+                                                      ev["event"], data, strict=True)
+               if e == "trial_end" and d.get("aborted")} if len(ev) else set()
+
+    t = st["t_ms"].to_numpy(np.float64) + display_latency_ms
+    num = {c: pd.to_numeric(st[c], errors="coerce").to_numpy(np.float64) for c in ("block", "trial", "segment",
+                                                                                 "visible", "x_px", "y_px")}
+    phase = st["phase"].fillna("").astype(str).to_numpy()
+    keys: list[tuple[int, int, int, float, float] | None] = []
+    for i in range(len(st)):
+        b, tr, g, x, y = (num[c][i] for c in ("block", "trial", "segment", "x_px", "y_px"))
+        dot = (num["visible"][i] == 1 and phase[i] in TARGET_PHASES and np.isfinite([b, tr, g, x, y]).all()
+               and 0 <= x < W and 0 <= y < H and blocks.get(int(b), {}).get("role") != "calibration")
+        keys.append((int(b), int(tr), int(g), float(x), float(y)) if dot else None)
+
+    trials = []
+    i = 0
+    while i < len(keys):
+        k = keys[i]
+        if k is None:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(keys) and keys[j] == k:
+            j += 1
+        b, tr, g, x, y = k
+        trials.append(Trial(
+            session_id=session.session_id, participant_id=session.participant_id, block=b, trial=tr,
+            condition=str(blocks.get(b, {}).get("name") or ""), t_start_ms=float(t[i]),
+            t_end_ms=float(t[j]) if j < len(t) else np.inf, aois=(CircleAOI(DOT_TARGET, x, y, r_px),),
+            target=DOT_TARGET, anchor_event="dot_onset", anchor_ms=float(t[i]),
+            aborted=(b, tr) in aborted, kind="dot", segment=g))
+        i = j
+    return trials
+
+
+def sample_states(trace: pd.DataFrame, aois: Sequence[AOI | CircleAOI], width_css: float, height_css: float) -> np.ndarray:
     """One state per trace sample. Labels (hand coding, instructed AOIs, category models) win
     over coordinates; ``away`` means off screen; a label for an AOI not in this trial counts as
     looking elsewhere."""

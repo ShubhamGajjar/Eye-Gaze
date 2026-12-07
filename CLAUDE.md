@@ -104,7 +104,7 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   calibration dots, recorded as `calibrated_on`).
 - **4 Testing and evaluation** (the evaluation module): `src/eyegaze/evaluation/` — `runner.py`
   (`run_experiment`: experiment YAML → `runs/<name>/`), `groundtruth.py`, `events.py` (AOI trials,
-  state timelines), `filters.py`, `metrics/` (`psycho.py` behavioural, `cv.py` spatial,
+  dot trials, state timelines), `filters.py`, `metrics/` (`psycho.py` behavioural, `cv.py` spatial,
   `direction.py` left/centre/right confusion matrix, `settings.py`), `analysis/` (compare,
   agreement, stats, alignment, inject, slices), `report/`, `worked_example.py`.
 - **5 Tuning:** `src/eyegaze/tuning/tune.py` (`eyegaze tune`: a grid of prediction settings →
@@ -125,7 +125,8 @@ The package follows the pipeline order: **1 data collection → 2 checks and aud
   both apps; `create_viewer_app` also serves `collect/static` at `/static` for `app.css` and the fonts), `metrics.py` (the estimate is one of the pipeline's prediction variants —
   BlazeGaze + offset by default, `landmark_ridge` without BlazeGaze features — scored with the
   pipeline's own `evaluation/metrics/` code and demonstration settings: per-frame `score_*`
-  columns plus a session summary, incl. the 3 × 3 tile version of the direction metric; never
+  columns plus a session summary, incl. the 3 × 3 tile version of the direction metric and the
+  looking measures per dot on every recording (`dot_measures`, docs/metric_spec.md); never
   re-implement a metric here), `quickgaze.py`
   (fallback per-session ridge check when the baseline can't run), `static/` (vanilla JS:
   `viewer.js`, `plots.js`, `names.js` (plain names for blocks, phases, per-frame columns and events;

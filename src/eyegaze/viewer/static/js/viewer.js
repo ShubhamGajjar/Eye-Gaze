@@ -759,6 +759,18 @@ function applyMetricFilter() {
 
 const BEHAVIOURAL = [['dwell_target_ms', 'Looking at target', 0, ' ms'], ['prop_target', 'Proportion on target', 2, ''],
   ['latency_ms', 'First look (latency)', 0, ' ms'], ['coverage', 'Usable data', 2, '']];
+// The looking measures on each dot (viewer/metrics.py dot_measures): [metric, label, short, digits, unit, help]
+const DOT_MEASURES = [
+  ['dwell_target_ms', 'Time on the dot', 'On dot', 0, ' ms', 'Time the estimate spent on the dot while it was shown.'],
+  ['prop_target', 'Share of time on the dot', 'Share', 2, '', 'Time on the dot ÷ the time the estimate was known.'],
+  ['latency_ms', 'Time to initiate', 'To initiate', 0, ' ms',
+    'From the dot appearing to the start of the first look at it. Only dots where the gaze started off the dot.'],
+  ['longest_look_ms', 'Longest look', 'Longest', 0, ' ms', 'The longest look at the dot while it was shown.'],
+  ['look_count', 'Looks per dot', 'Looks', 2, '', 'Separate looks at the dot. Someone following the dots makes 1.'],
+  ['mean_look_ms', 'Average look', 'Avg look', 0, ' ms', 'Average length of the looks at the dot.'],
+  ['shift_count', 'Shifts per dot', 'Shifts', 2, '',
+    'Changes between on and off the dot. Someone following the dots makes 1: onto the new dot.'],
+];
 const DIR_ROWS = ['left', 'centre', 'right', 'off-screen'];
 const DIR_COLS = ['left', 'centre', 'right', 'off-screen', 'no prediction'];
 const DIR_SHORT = { 'off-screen': 'off', 'no prediction': 'none' };
@@ -869,6 +881,8 @@ function buildScores() {
   } else tim.append(unavailableRow(lag));
   cards.append(tim);
 
+  if (M.dots) cards.append(dotsCard(M.dots));
+
   // Per block
   const blocks = (M.spatial || []).filter((r) => r.scope.startsWith('block:') && r.metric === 'error_mm_median');
   const blk = el('div', { class: 'card wide' }, el('h3', { text: 'Error in each block' }));
@@ -926,6 +940,58 @@ function buildScores() {
         + 'calibration dots the estimate was fitted to. The camera image says whether the current frame counts.' }),
       el('li', { text: 'The dot is where the person was asked to look, so the scores measure agreement with that, not proof of where the eyes went.' })));
   box.replaceChildren(cards, help);
+}
+
+/** One cell of the per-dot table: the value, its range when uncertain, or the outcome (reason on hover). */
+function dotCell(m, digits, unit) {
+  if (!m) return el('td', { text: '—' });
+  if (m.outcome === 'ok') return el('td', { text: `${fmt(m.value, digits)}${unit}` });
+  const d = m.detail || {};
+  const range = [d.earliest_ms ?? d.if_missing_off_target, d.certain_ms ?? d.if_missing_on_target];
+  const text = m.outcome === 'uncertain' && range.every((v) => v != null)
+    ? `${fmt(Math.min(...range), digits)}–${fmt(Math.max(...range), digits)}${unit}`
+    : m.outcome.replaceAll('_', ' ');
+  return el('td', { class: 'muted', title: m.reason || m.outcome, text });
+}
+
+/** Looking measures on every recording: each dot (not the calibration dots) is a trial. */
+function dotsCard(D) {
+  const card = el('div', { class: 'card wide' }, el('h3', { text: 'Looking measures on each dot' }));
+  if (!D.dots) {
+    card.append(el('p', { class: 'small muted', text: 'No dots outside the calibration dots in this recording.' }));
+    return card;
+  }
+  const dl = el('dl');
+  for (const [metric, label, , digits, unit, help] of DOT_MEASURES) {
+    const s = D.summary[metric] || {};
+    const other = Object.entries(s.outcomes || {}).filter(([o]) => o !== 'ok').map(([o, n]) => `${n} ${o.replaceAll('_', ' ')}`);
+    const value = s.mean == null ? '—' : `${fmt(s.mean, digits)}${unit}`;
+    dl.append(...stat(label, `${value} (${s.n ?? 0} of ${D.dots})`,
+      `${help} Average over the ${s.n ?? 0} of ${D.dots} dots with a value${other.length ? `; ${other.join(', ')}` : ''}.`));
+  }
+  const tbody = el('tbody');
+  const seen = {};
+  for (const t of D.trials) {
+    seen[t.block_name] = (seen[t.block_name] || 0) + 1;
+    const tr = el('tr', { class: 'link', title: 'Jump to this dot' },
+      el('th', { text: `${blockTitle(t.block_name)} · ${seen[t.block_name]}`, title: t.trial }),
+      ...DOT_MEASURES.map(([metric, , , digits, unit]) => dotCell(t.measures[metric], digits, unit)));
+    tr.addEventListener('click', () => { pause(); seekTime(t.t_start_ms); });
+    S.trialRows.push([t, tr]);
+    tbody.append(tr);
+  }
+  card.append(dl,
+    el('p', { class: 'small muted', text: `Each dot is a trial, from when it appears until the next dot (the calibration dots `
+      + `are left out). On the dot = the estimate within ${fmt(D.radius_deg, 0)}° of its centre (${fmt(D.radius_mm, 0)} mm at `
+      + `${fmt(D.distance_mm / 10, 0)} cm); a look needs ${fmt(D.min_look_ms, 0)} ms on it, and a shorter glance away does not `
+      + 'end it. The dot only says where to look, so these describe the estimate: someone following the dots gives about one '
+      + 'look and one shift per dot.' }),
+    el('details', {}, el('summary', { text: `Each dot (${D.dots})` }),
+      el('table', { class: 'grid' },
+        el('thead', {}, el('tr', {}, el('th', { text: 'Dot' }), ...DOT_MEASURES.map(([, label, short]) => el('th', { title: label, text: short })))),
+        tbody),
+      el('p', { class: 'small muted', text: 'Click a dot to jump to it. A range means missing data leaves the value open; hover a grey cell for why.' })));
+  return card;
 }
 
 /** The 3 × 3 tile version of the direction metric: which ninth of the screen holds the dot's centre vs the estimate. */

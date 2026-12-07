@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from eyegaze.evaluation.analysis.compare import compare_measures
-from eyegaze.evaluation.events import AOI, Trial, known_time, trial_timeline
+from eyegaze.evaluation.events import AOI, CircleAOI, Trial, known_time, trial_timeline
 from eyegaze.evaluation.metrics.psycho import measure_trial
 from eyegaze.evaluation.metrics.settings import MeasureSettings
 
@@ -180,3 +180,111 @@ def test_settings_that_would_be_ignored_are_refused(tmp_path, text, message):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_settings(path)
+
+
+# -- looks and shifts (hand-calculated; window = the 2000 ms after the cue, min look 200 ms) --------
+
+def looks(*segments):
+    m = measures(trace((-1000, 0, "D"), *segments))
+    return {k: (m[k].value if m[k].outcome == "ok" else m[k].outcome)
+            for k in ("look_count", "longest_look_ms", "mean_look_ms", "shift_count")}
+
+
+def test_one_look_after_a_shift():
+    assert looks((0, 600, "D"), (600, 3000, "T")) == {
+        "look_count": 1, "longest_look_ms": 1400, "mean_look_ms": 1400, "shift_count": 1}
+
+
+def test_a_glance_away_shorter_than_a_look_does_not_end_it():
+    assert looks((0, 600, "D"), (600, 1000, "T"), (1000, 1100, "D"), (1100, 3000, "T")) == {
+        "look_count": 1, "longest_look_ms": 1400, "mean_look_ms": 1400, "shift_count": 1}
+
+
+def test_looking_away_for_a_whole_look_makes_two_looks_and_three_shifts():
+    assert looks((0, 600, "D"), (600, 1000, "T"), (1000, 1400, "D"), (1400, 3000, "T")) == {
+        "look_count": 2, "longest_look_ms": 600, "mean_look_ms": 500, "shift_count": 3}
+
+
+def test_the_starting_place_counts_whatever_its_length_but_a_short_end_does_not():
+    # starts on the target for 100 ms (not a look), leaves, comes back: 2 shifts, 1 look
+    assert looks((0, 100, "T"), (100, 1000, "D"), (1000, 3000, "T")) == {
+        "look_count": 1, "longest_look_ms": 1000, "mean_look_ms": 1000, "shift_count": 2}
+    # leaves the target only 100 ms before the window ends: not yet a look away
+    assert looks((0, 600, "D"), (600, 1900, "T"), (1900, 3000, "D"))["shift_count"] == 1
+
+
+def test_no_look_is_zero_looks_and_no_longest():
+    assert looks((0, 3000, "D")) == {
+        "look_count": 0, "longest_look_ms": "no_response", "mean_look_ms": "no_response", "shift_count": 0}
+
+
+def test_short_missing_data_inside_a_look_changes_nothing():
+    assert looks((0, 600, "D"), (600, 1000, "T"), (1000, 1100, "no_face"), (1100, 3000, "T")) == {
+        "look_count": 1, "longest_look_ms": 1400, "mean_look_ms": 1400, "shift_count": 1}
+
+
+def test_missing_data_long_enough_to_be_a_look_away_is_uncertain():
+    m = measures(trace((-1000, 600, "D"), (600, 1000, "T"), (1000, 1300, "no_face"), (1300, 3000, "T")))
+    assert m["look_count"].outcome == "uncertain"
+    assert m["look_count"].detail == {"if_missing_off_target": 2, "if_missing_on_target": 1}
+    assert m["longest_look_ms"].detail == {"if_missing_off_target": 700, "if_missing_on_target": 1400}
+    assert m["shift_count"].detail == {"if_missing_off_target": 3, "if_missing_on_target": 1}
+
+
+def test_displayed_targets_cannot_give_looks_or_shifts():
+    m = measures(trace((-1000, 0, "D"), (0, 3000, "T")), reference_type="displayed_target")
+    assert m["look_count"].outcome == m["shift_count"].outcome == "unavailable"
+
+
+# -- dot trials: one circular AOI, no distractor ------------------------------------------------
+
+DOT = Trial(session_id="S", participant_id="P", block=2, trial=0, condition="saccades", t_start_ms=1000.0,
+            t_end_ms=3000.0, aois=(CircleAOI("dot", 500.0, 250.0, 50.0),), target="dot", anchor_event="dot_onset",
+            anchor_ms=1000.0, kind="dot", segment=1)
+
+
+def gaze(*segments: tuple[float, float, float, float], step: float = 100.0) -> pd.DataFrame:
+    """Estimate trace from (start, end, x, y) relative to the dot onset."""
+    rows = [{"t_ms": 1000.0 + t, "x_px": x, "y_px": y, "status": "ok", "source": "model:test"}
+            for a, b, x, y in segments for t in np.arange(a, b, step)]
+    return pd.DataFrame(rows)
+
+
+def dot_measures(tr):
+    return {m.metric: m for m in measure_trial(tr, DOT, SETTINGS, None, 1000, 500)}
+
+
+def test_dot_trial_measures_from_coordinates():
+    # on the old dot (far away) for 300 ms, then 40 px from the new dot's centre (inside the 50 px circle)
+    m = dot_measures(gaze((-500, 300, 100.0, 100.0), (300, 2000, 540.0, 250.0)))
+    assert m["latency_ms"].outcome == "ok" and m["latency_ms"].value == 300
+    assert m["dwell_target_ms"].value == 1700 and m["dwell_distractor_ms"].value == 0
+    assert m["prop_target"].value == pytest.approx(0.85) and m["prop_target"].detail == {"denominator": "observed time"}
+    assert m["look_count"].value == 1 and m["shift_count"].value == 1 and m["longest_look_ms"].value == 1700
+
+
+def test_dot_trial_just_outside_the_circle_is_off_the_dot():
+    m = dot_measures(gaze((-500, 2000, 551.0, 250.0)))  # 51 px from the centre, radius 50
+    assert m["dwell_target_ms"].value == 0 and m["latency_ms"].outcome == "no_response"
+
+
+def test_dot_trial_latency_needs_the_gaze_to_start_off_the_dot():
+    m = dot_measures(gaze((-500, 2000, 500.0, 250.0)))
+    assert m["latency_ms"].outcome == "excluded" and "did not start off the dot" in m["latency_ms"].reason
+    assert m["prop_target"].value == 1.0 and m["shift_count"].value == 0 and m["look_count"].value == 1
+
+
+def test_dot_aoi_radius_must_be_a_positive_angle(tmp_path):
+    from eyegaze.evaluation.metrics.settings import load_settings
+
+    path = tmp_path / "s.yaml"
+    path.write_text("dot_aoi_radius_deg: 0", encoding="utf-8")
+    with pytest.raises(ValueError, match="dot_aoi_radius_deg"):
+        load_settings(path)
+
+
+def test_short_gaps_while_looking_away_do_not_make_a_look():
+    """Frequent short gaps (e.g. a camera that skips frames) inside a stretch off the target are
+    too short to hold a look: counting them as on the target must not join them into one."""
+    assert looks((0, 100, "D"), (100, 200, "no_face"), (200, 300, "D"), (300, 400, "no_face"), (400, 600, "D"),
+                 (600, 3000, "T")) == {"look_count": 1, "longest_look_ms": 1400, "mean_look_ms": 1400, "shift_count": 1}

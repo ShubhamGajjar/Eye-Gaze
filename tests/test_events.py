@@ -112,3 +112,35 @@ def test_known_time_within_and_unknown_outside():
     assert within(spans, [(50, 250)]) == [Span(50, 100, "A"), Span(100, 200, NO_DATA), Span(200, 250, "B")]
     assert unknown_outside(spans, [(50, 250)]) == [
         Span(0, 50, NO_DATA), Span(50, 100, "A"), Span(100, 200, NO_DATA), Span(200, 250, "B"), Span(250, 400, NO_DATA)]
+
+
+def test_dot_trials_follow_the_stimulus_log(tmp_path):
+    """One trial per dot outside the calibration block, from the frame that draws it to the frame
+    that replaces it; the circle's radius is the visual angle at the given distance."""
+    from eyegaze.evaluation.events import DOT_TARGET, dot_trials_from_session
+
+    s = load_session(simulate_session(tmp_path / "raw", "quick_check", seed=2, camera_size=(64, 48), fps=4.0))
+    dots = dot_trials_from_session(s, radius_deg=3.0, distance_mm=600.0, display_latency_ms=10.0)
+    roles = {b["index"]: b["role"] for b in s.schedule["blocks"]}
+    assert dots and all(roles[d.block] != "calibration" for d in dots)
+    assert len({d.key for d in dots}) == len(dots) and all(d.kind == "dot" and d.target == DOT_TARGET for d in dots)
+    assert all(not d.missing() for d in dots)  # no distractor needed
+    st = s.stimulus
+    for d in dots:
+        rows = st[(st["block"] == d.block) & (st["trial"] == d.trial) & (st["segment"] == d.segment) & (st["visible"] == 1)]
+        assert d.anchor_ms == d.t_start_ms == rows["t_ms"].iloc[0] + 10.0
+        later = st[st["t_ms"] > rows["t_ms"].iloc[-1]]
+        assert d.t_end_ms == later["t_ms"].iloc[0] + 10.0 if len(later) else np.isinf(d.t_end_ms)
+        (aoi,) = d.aois
+        assert (aoi.cx, aoi.cy) == (rows["x_px"].iloc[0], rows["y_px"].iloc[0])
+        assert aoi.r == pytest.approx(np.tan(np.radians(3.0)) * 600.0 * s.meta.screen.px_per_mm)
+    calib = [b["index"] for b in s.schedule["blocks"] if b["role"] == "calibration"]
+    assert calib and not any(d.block in calib for d in dots)
+
+
+def test_circle_aoi_is_open():
+    from eyegaze.evaluation.events import CircleAOI
+
+    a = CircleAOI("dot", 100.0, 100.0, 10.0)
+    assert a.contains(np.array([100.0, 109.9, 110.0, 107.1]), np.array([100.0, 100.0, 100.0, 107.1])).tolist() == [
+        True, True, False, False]

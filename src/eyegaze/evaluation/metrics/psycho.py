@@ -1,6 +1,9 @@
-"""Behavioural measures per AOI trial (stage 8): coverage, dwell, proportion looking to target
-and first-look latency. These are *demonstration definitions* until workstream B finalises
-them in docs/metric_spec.md.
+"""Behavioural measures per AOI trial (stage 8): coverage, dwell, proportion looking to target,
+first-look latency, and looks (number, longest, mean length) and shifts. These are
+*demonstration definitions* until workstream B finalises them in docs/metric_spec.md.
+
+The same functions run on picture trials (a target and distractors) and on dot trials (one dot,
+no distractor: off the dot is ``elsewhere``); the few differences are spelled out where they are.
 
 One registered function per metric runs **identically on the reference and on the
 prediction**, so any difference comes from the data, never from the code. To add a metric,
@@ -61,6 +64,7 @@ class TrialContext:
     coverage: float  # observed share of the (scored) window
     search_coverage: float = 1.0  # observed share of the (scored) latency search
     window_end_ms: float = float("inf")
+    runs: list[Span] | None = None  # the window with its gaps kept (unscored time = unknown), for looks
 
     @property
     def intended_only(self) -> bool:
@@ -130,6 +134,11 @@ def prop_target(ctx: TrialContext) -> list[Measure]:
     if reason:
         return [Measure("prop_target", None, "fraction", EXCLUDED, reason)]
     target = time_in(ctx.window, (ctx.trial.target,))
+    if ctx.trial.kind == "dot":  # no distractor: the share of the observed time spent on the dot
+        observed = sum(sp.duration for sp in ctx.window if sp.state not in UNKNOWN_STATES)
+        if observed <= 0:
+            return [Measure("prop_target", None, "fraction", UNDEFINED, "no observed time in the window (denominator 0)")]
+        return [Measure("prop_target", target / observed, "fraction", OK, detail={"denominator": "observed time"})]
     distractor = time_in(ctx.window, ctx.trial.distractors)
     if target + distractor <= 0:
         return [Measure("prop_target", None, "fraction", UNDEFINED,
@@ -173,10 +182,12 @@ def latency(ctx: TrialContext) -> list[Measure]:
     first_state = state_at(ctx.search, ctx.anchor_ms)
     if first_state in UNKNOWN_STATES:
         return [Measure("latency_ms", None, unit, UNCERTAIN, "the looking state at the anchor is unknown")]
-    start_ok = {"distractor": set(t.distractors), "any": None}.get(s.latency_requires_start_on, set(t.distractors))
+    away = {ELSEWHERE, OFFSCREEN} if t.kind == "dot" else set(t.distractors)  # a dot trial has no distractor
+    start_ok = {"distractor": away, "any": None}.get(s.latency_requires_start_on, away)
     if start_ok is not None and first_state not in start_ok:
         where = "the target" if first_state == t.target else first_state
-        return [Measure("latency_ms", None, unit, EXCLUDED, f"trial did not start on a distractor (it started on {where})")]
+        rule = "off the dot" if t.kind == "dot" else "on a distractor"
+        return [Measure("latency_ms", None, unit, EXCLUDED, f"trial did not start {rule} (it started on {where})")]
 
     def on_target(state: str) -> bool:
         return state == t.target
@@ -200,6 +211,92 @@ def latency(ctx: TrialContext) -> list[Measure]:
         why = (f"the look started between {detail['earliest_ms']:g} and {detail['certain_ms']:g} ms "
                "(missing data just before it)")
     return [Measure("latency_ms", None, unit, UNCERTAIN, why, detail)]
+
+
+def episodes(spans: Iterable[Span], target: str, min_ms: float, unknown_on: bool) -> list[tuple[bool, float, float]]:
+    """``(on, start, end)`` stretches on and off the target, alternating, for looks and shifts.
+
+    Time off the target shorter than ``min_ms`` between two stretches on it does not end a look (a
+    glance away); time on it that lasts less than ``min_ms`` is not a look (it counts as off). The
+    first stretch is where the gaze was when the window began, whatever its length; a last stretch
+    off the target shorter than ``min_ms`` is dropped (the gaze had not yet looked away). Unknown
+    time shorter than ``min_ms`` between two stretches of the same kind takes that kind first: it
+    is too short to hold a look or a look away of its own. Other unknown time counts as on the
+    target if ``unknown_on``, else as off.
+    """
+    def merged(items: Iterable[tuple[Any, float, float]]) -> list[list[Any]]:
+        out: list[list[Any]] = []
+        for k, a, b in items:
+            if out and out[-1][0] == k:
+                out[-1][2] = b
+            else:
+                out.append([k, a, b])
+        return out
+
+    def short(r: list[Any]) -> bool:
+        return r[2] - r[1] < min_ms - 1e-9
+
+    def inside(runs: list[list[Any]], i: int, kind: Any) -> bool:  # a short run between two runs of ``kind``
+        return 0 < i < len(runs) - 1 and short(runs[i]) and runs[i - 1][0] == runs[i + 1][0] == kind
+
+    runs = merged(("?" if sp.state in UNKNOWN_STATES else sp.state == target, sp.start, sp.end) for sp in spans)
+    runs = merged((runs[i - 1][0] if k == "?" and (inside(runs, i, True) or inside(runs, i, False)) else k, a, b)
+                  for i, (k, a, b) in enumerate(runs))
+    runs = merged((unknown_on if k == "?" else k, a, b) for k, a, b in runs)
+    runs = merged((True if not k and inside(runs, i, True) else k, a, b) for i, (k, a, b) in enumerate(runs))
+    runs = merged((False if k and i > 0 and short(runs[i]) else k, a, b) for i, (k, a, b) in enumerate(runs))
+    if len(runs) > 1 and not runs[-1][0] and short(runs[-1]):
+        runs.pop()
+    return [(bool(k), float(a), float(b)) for k, a, b in runs]
+
+
+_LOOKS = [("look_count", "count"), ("longest_look_ms", "ms"), ("mean_look_ms", "ms"), ("shift_count", "count")]
+
+
+@behavioural_metric("looks", _LOOKS)
+def looks(ctx: TrialContext) -> list[Measure]:
+    """Looks at the target and shifts between on and off it, in the window (``episodes``).
+
+    A look lasts at least ``min_look_ms``; a shorter time off the target does not end it. A shift
+    is a change between a stretch on and a stretch off the target. Unknown time is unknown, as
+    for latency: everything is counted once with the unknown time off the target and once on it;
+    a value needs both to agree and, for the counts and the mean, no unknown stretch long enough
+    (``min_look_ms``) to hide a look of its own. Otherwise ``uncertain`` with both values.
+    """
+    if ctx.intended_only:
+        return _all(_LOOKS, UNAVAILABLE, "displayed targets say where to look, not when or how often the eyes moved")
+    reason = _ineligible(ctx, "looks")
+    if reason:
+        return _all(_LOOKS, EXCLUDED, reason)
+    min_ms = ctx.settings.for_metric("looks").min_look_ms
+    target = ctx.trial.target
+    runs = ctx.runs if ctx.runs is not None else ctx.window
+
+    def count(unknown_on: bool) -> dict[str, float | None]:
+        eps = episodes(runs, target, min_ms, unknown_on)
+        lengths = [b - a for on, a, b in eps if on and b - a >= min_ms - 1e-9]
+        return {"look_count": float(len(lengths)), "longest_look_ms": max(lengths, default=None),
+                "mean_look_ms": sum(lengths) / len(lengths) if lengths else None,
+                "shift_count": float(max(len(eps) - 1, 0))}
+
+    off, on = count(False), count(True)
+    hidden = max((sp.duration for sp in runs if sp.state in UNKNOWN_STATES), default=0.0) >= min_ms - 1e-9
+    out = []
+    for metric, unit in _LOOKS:
+        a, b = off[metric], on[metric]
+        if a == b and not (hidden and metric != "longest_look_ms"):
+            out.append(Measure(metric, a, unit, OK) if a is not None else Measure(
+                metric, None, unit, NO_RESPONSE, f"no target look of at least {min_ms:g} ms in the window"))
+        else:
+            why = (f"missing data of {min_ms:g} ms or more could hide a look" if a == b else
+                   f"{_fmt(a)} if the missing data were off the target, {_fmt(b)} if on it")
+            out.append(Measure(metric, None, unit, UNCERTAIN, why,
+                               {"if_missing_off_target": a, "if_missing_on_target": b}))
+    return out
+
+
+def _fmt(v: float | None) -> str:
+    return "none" if v is None else f"{v:g}"
 
 
 def window_bounds(trial: Trial, window_ms: Sequence[float]) -> tuple[float, float]:
@@ -261,9 +358,11 @@ def _context(trace: pd.DataFrame, trial: Trial, settings: MeasureSettings, s: Me
         return (f"the analysis window would start {a - trial.t_end_ms:.0f} ms after the trial ended "
                 f"(the {trial.anchor_event!r} anchor came too late)")
     window = clip(spans, a, b)
+    runs = window
     search = clip(spans, trial.anchor_ms, b)
     search_scored = search
     if scored is not None:
+        runs = unknown_outside(window, scored)
         window = within(window, scored)
         search_scored = within(search, scored)
         search = unknown_outside(search, scored)
@@ -273,4 +372,4 @@ def _context(trace: pd.DataFrame, trial: Trial, settings: MeasureSettings, s: Me
     cov = 1.0 - time_in(window, UNKNOWN_STATES) / length
     slen = sum(sp.duration for sp in search_scored)
     scov = 1.0 - time_in(search_scored, UNKNOWN_STATES) / slen if slen > 0 else 0.0
-    return TrialContext(trial, window, search, trial.anchor_ms, settings, reference_type, cov, scov, b)
+    return TrialContext(trial, window, search, trial.anchor_ms, settings, reference_type, cov, scov, b, runs)

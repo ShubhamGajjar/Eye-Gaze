@@ -61,14 +61,43 @@ on the reference and on every prediction, so differences come from the data, not
   average each person's trials first, so everyone counts equally (`trial_bias` / `trial_mae`
   in `summary.json` pool the trials instead).
 
-## The four demonstration metrics
+## The demonstration metrics
 
 | Metric | Definition | Special outcomes |
 |---|---|---|
 | `coverage` | observed time ÷ window | unavailable for displayed targets |
 | `dwell_*_ms` (target, distractor, elsewhere, offscreen) | observed time in that state in the window | excluded below the coverage threshold |
-| `prop_target` | target ÷ (target + distractor) | `undefined` when the denominator is 0 |
-| `latency_ms` | first look with ≥ `min_look_ms` continuous target time, completed inside the search window, on trials that start on a distractor | `no_response`, `uncertain`, `excluded` (started on target or elsewhere), unavailable for displayed targets |
+| `prop_target` | target ÷ (target + distractor); on dot trials target ÷ observed time | `undefined` when the denominator is 0 |
+| `latency_ms` | first look with ≥ `min_look_ms` continuous target time, completed inside the search window, on trials that start on a distractor (dot trials: off the dot) | `no_response`, `uncertain`, `excluded` (started on target or elsewhere), unavailable for displayed targets |
+| `look_count`, `longest_look_ms`, `mean_look_ms` | looks at the target in the window (below) | `no_response` (no look: longest and mean), `uncertain`, `excluded` below the coverage threshold, unavailable for displayed targets |
+| `shift_count` | changes between on and off the target in the window (below) | as for looks |
+
+**Looks and shifts.** The window is cut into stretches on and off the target. Time off the
+target shorter than `min_look_ms` between two stretches on it does not end a look (a glance away,
+or a dropped frame); time on it that lasts less than `min_look_ms` is not a look. A look's length
+runs from its first to its last moment on the target. A shift is a change between a stretch on
+and a stretch off the target: the stretch the window starts in counts whatever its length (it is
+where the gaze was at the anchor), a last stretch off shorter than `min_look_ms` does not (the
+gaze had not yet looked away). "Off" is every known state other than the target (distractor,
+elsewhere, off screen). Missing data: everything is counted with the unknown time off the target
+and again with it on; a value needs both to agree and, for the counts and the mean, no unknown
+stretch of `min_look_ms` or more (it could hide a look of its own). Otherwise `uncertain` with
+both values. Someone who looks from the old place to the target and stays gives 1 look, 1 shift.
+
+## Dot trials — the looking measures on every recording (`events.dot_trials_from_session`)
+
+The built-in protocols have no picture trials, so the viewer also gives the measures per dot:
+each dot outside the calibration block (the estimate is fitted to those) is a trial from the
+frame that draws it (the anchor) to the frame that replaces or hides it, from `stimulus.csv`
+(+ the display latency `annotate` used). Its one AOI is a circle of `dot_aoi_radius_deg` (3°,
+demonstration) of visual angle around the dot's centre at the session's median viewing distance;
+off the circle is `elsewhere`, and there is no distractor. The window is `window_ms` from the
+onset, cut at the dot's end. They are measured on the **estimate alone**: a displayed dot says
+where to look, not where or when the eyes went, so there is no reference value to compare with.
+Read them against compliance: someone following the dots gives a time to initiate of a few
+hundred ms (their saccade latency plus the estimate's delay), one look and one shift per dot.
+The viewer averages each measure over the dots where it is `ok` (each dot counts equally) and
+lists every dot. Not yet in the `eyegaze evaluate` report.
 
 **Latency and missing data (two-scenario rule).** The first qualifying look is found twice: once
 assuming every unknown stretch was on the target (earliest possible) and once assuming it was
@@ -168,7 +197,8 @@ Lag (positive = prediction behind):
 - [ ] Choose the real thresholds (0.5 coverage may be too lenient; they can differ per metric:
       `per_metric: {latency_ms: {min_coverage: 0.75}}`).
 - [ ] Confirm or change each rule above, especially the window, the denominator and the
-      latency start rule; add the metrics the client needs (first look, shifts, longest look).
+      latency start rule; check the demonstration looks and shifts (first look, shifts,
+      longest look) against what the client means by them.
 - [ ] Check every number in `examples/metrics_example/expected.json` by hand.
 - [ ] Agree the anchor with A (`cue_noun_onset`).
 - [ ] Decide the window start: looking-while-listening work commonly scores 300–1800 ms after
@@ -178,3 +208,7 @@ Lag (positive = prediction behind):
       unknown time, which makes about 13% of fully observed trials `uncertain` at 2% drops.
 - [ ] Decide a minimum target + distractor time for `prop_target` (one frame on an object
       can give 1.0 today).
+- [ ] Dot trials: choose the circle (`dot_aoi_radius_deg`, 3° today, vs the estimate's 1–4°
+      median error) and whether latency should bridge gaps shorter than a look as looks do: at
+      26 fps a third of frame gaps are ~60 ms > `max_sample_gap_ms` (50), and each leaves ~10 ms
+      unknown, which makes latency `uncertain` on those recordings.

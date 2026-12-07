@@ -16,7 +16,8 @@ window_ms: [0, 1800]
 # face or missing frames). 0.5 may be too lenient for some measures; it can differ per metric.
 min_coverage: 0.5
 
-# A "look" needs this much continuous time on the target before it counts for latency.
+# A "look" needs this much continuous time on the target before it counts (latency, looks); a
+# look ends only when the gaze has been off the target this long, and a shift needs it too.
 min_look_ms: 200
 
 # A camera frame covers the time until the next frame, but never more than this. At 30 fps the
@@ -24,7 +25,13 @@ min_look_ms: 200
 max_sample_gap_ms: 50
 
 # Latency is defined only for trials that start on a distractor (looking-while-listening style).
+# On dot trials (no distractor) that means the trial must start off the dot.
 latency_requires_start_on: distractor
+
+# Dot trials (the looking measures on every recording): each dot outside the calibration block
+# is a trial from its onset to the next dot. The gaze is "on the dot" within this visual angle
+# of its centre (3 deg is about 29 mm at 55 cm), converted with the session's median distance.
+dot_aoi_radius_deg: 3.0
 
 per_metric: {}
 

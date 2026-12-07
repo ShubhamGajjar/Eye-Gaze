@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -227,6 +229,16 @@ def test_viewer_metrics_are_the_pipelines_and_add_up_from_the_frames(viewer):
     tile_cols = [t.split("-")[1] for t in d["score_tile_truth"] if t is not None and t != "off-screen"]
     assert tile_cols == [t for t in d["score_dir_truth"] if t is not None and t != "off-screen"]
     assert m["behavioural"] == [] and "No picture (AOI) trials" in m["trials_note"]  # quick_check has none
+    # ... so the looking measures come per dot: every dot outside the calibration block, and the
+    # session values are the per-dot values averaged over the dots that have one
+    dots = m["dots"]
+    calib = {b["index"] for b in json.loads((root / "schedule.json").read_text())["blocks"] if b["role"] == "calibration"}
+    assert dots["dots"] == len(dots["trials"]) > 0 and not {t["block"] for t in dots["trials"]} & calib
+    for metric, s in dots["summary"].items():
+        vals = [t["measures"][metric]["value"] for t in dots["trials"] if t["measures"][metric]["outcome"] == "ok"]
+        assert s["n"] == len(vals) and sum(s["outcomes"].values()) == dots["dots"]
+        assert s["mean"] == (pytest.approx(np.mean(vals)) if vals else None)
+    assert dots["summary"]["prop_target"]["mean"] > 0.5  # the estimate follows the dot
 
 
 def test_viewer_defaults_to_blazegaze_when_features_exist(viewer):
