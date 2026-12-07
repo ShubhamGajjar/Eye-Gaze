@@ -131,8 +131,20 @@ async function load() {
   }
 }
 
+/** The project film plays on a loop by itself, muted (browsers only start muted video; the controls
+ *  unmute it). Only the visitor stops it: a pause stays paused, and a seek pauses at the new spot
+ *  until Play. With reduced motion it waits for Play, then loops the same way. */
+function loopFilm(video) {
+  let restarting = false; // the seek back to the start is ours, not the visitor's
+  video.addEventListener('ended', () => { restarting = true; video.play().catch(() => {}); });
+  video.addEventListener('seeking', () => { if (!restarting) video.pause(); });
+  video.addEventListener('seeked', () => { restarting = false; });
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) video.play().catch(() => {});
+}
+
 driftDots();
 animateEye($('#hero-eye'));
+loopFilm($('.film video'));
 load();
 // Coming back with the browser's Back button can show a cached page: refresh the cards.
 window.addEventListener('pageshow', (e) => { if (e.persisted) load(); });
